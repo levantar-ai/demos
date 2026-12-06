@@ -257,7 +257,9 @@
     "uvicorn",
     "ASGI",
     "isdigit",
-    "ispresent"
+    "ispresent",
+    "summarise",
+    "summarises"
   ],
   "ignorePaths": [
     "node_modules/**",
