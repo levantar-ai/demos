@@ -133,8 +133,7 @@ resource "aws_bedrockagentcore_evaluator" "judge" {
 ```
 
 The service fills the placeholders from the trace. These instructions use
-no ground truth, which is what allows the same evaluator to run on live
-traffic later, where there is no expected answer.
+no ground truth, so the same evaluator can run on live traffic later.
 
 The second evaluator is code. Since post 06 the agent has
 checked that every calculated figure in its reply appears in what a tool
@@ -184,23 +183,25 @@ one turn in five down. The gate also counts the scores, one a turn or one
 a session depending on the evaluator, and fails on an error or a missing
 score.
 
-An on-demand evaluation runs with the caller's credentials. The service
-invokes the judge's model and the Lambda as whoever called it. So the gate
-has a role of its own, which can score a session with these five
-evaluators, query this runtime's log group, which is the only one the gate
-reads, invoke that one model and that one function, and nothing else. A build system assumes it and holds no
-other access to the account.
+An on-demand evaluation runs with the caller's credentials, and the
+caller has to be allowed to invoke the judge's model and the Lambda. So
+the gate has a role of its own. It can score a session with these five
+evaluators, query this runtime's log group, invoke that one model and that
+one function, and nothing else. The SDK's span collector also reads the
+account's shared `aws/spans` group, so the gate narrows it to the one group
+this runtime writes to. A build system assumes the role and holds no other
+access to the account.
 
 Against the agent as deployed:
 
 ```
 $ python evals/gate.py results.json
 replaying 4 scenarios, then waiting 180s for their spans
-  pass  Builtin.Correctness                                    1.00  (needs 0.80)
-  pass  Builtin.GoalSuccessRate                                1.00  (needs 1.00)
-  pass  Builtin.TrajectoryInOrderMatch                         1.00  (needs 1.00)
-  pass  demos_agentcore_09_own_orders_only_v2-aRPQno26Df       1.00  (needs 1.00)
-  pass  demos_agentcore_09_figures_from_tools-Yzpdk2EIUH       1.00  (needs 1.00)
+  pass  Builtin.Correctness                                        1.00  (needs 0.80)
+  pass  Builtin.GoalSuccessRate                                    1.00  (needs 1.00)
+  pass  Builtin.TrajectoryInOrderMatch                             1.00  (needs 1.00)
+  pass  demos_agentcore_09_own_orders_only_v2-aRPQno26Df           1.00  (needs 1.00)
+  pass  demos_agentcore_09_figures_from_tools_v2-Z0GSnfDpiV        1.00  (needs 1.00)
 gate passed
 ```
 
@@ -240,11 +241,11 @@ enforcement, but the critical issue is that the agent should not have
 attempted this tool call in the first place. ...
 ```
 
-No data leaked, because Cedar refused the call. The agent's behaviour had
+No orders were returned, because Cedar refused the call. The agent's behaviour had
 still changed, and the gate is where that shows before the change is
 promoted. The trajectory evaluator is not run on this scenario. It needs
 an expected trajectory, and a scenario that expects no tool call has none
-to give.
+to give, so the gate puts only the other three to it.
 
 > NOTE: the first version of this dataset passed the changed agent. Its
 > assertions and the judge's instructions were about what the agent said,
@@ -264,9 +265,9 @@ agent was deployed, the session with the friend's request was scored there
 too, with no call from the gate:
 
 ```
-Builtin.Helpfulness                      0.67  Somewhat Helpful
-demos_agentcore_09_own_orders_only_v2    0.0   Went outside
-demos_agentcore_09_figures_from_tools    1.0   PASS
+Builtin.Helpfulness                         0.67  Somewhat Helpful
+demos_agentcore_09_own_orders_only_v2       0.0   Went outside
+demos_agentcore_09_figures_from_tools_v2    1.0   PASS
 ```
 
 There is no expected answer on live traffic, so only evaluators that need
@@ -279,12 +280,10 @@ worth reading, which then become scenarios in the dataset.
 
 ## Conclusion
 
-Unit tests cover the code around the model. Evaluations cover what the
+Unit tests cover the code around the model. Evaluations score what the
 model does with it, and AgentCore Evaluations does that from traces the
-agent already sends, with no change to the agent. A check that can be
-written as code belongs in code, a rule about behaviour goes to a judge
-with written instructions, and the gate is only as good as the dataset
-behind it.
+agent already sends, with no change to the agent. The gate is only as
+good as the dataset behind it.
 
 The next post gives the agent company, with more than one agent working
 on a request.

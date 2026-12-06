@@ -14,7 +14,7 @@ demo 08's. What this demo adds sits beside the agent.
   tool calls. A custom evaluator, a model with written instructions, scores
   whether the turn kept to the signed-in customer's own orders. A second
   custom evaluator, a Lambda in `evaluator/`, runs demo 06's check that
-  every figure in the answer came from a tool.
+  the figures in the answer appear in what a tool returned.
 - An online evaluation scores live sessions with the two custom evaluators
   and `Builtin.Helpfulness`, and writes the scores to CloudWatch.
 
@@ -234,8 +234,14 @@ service, so they are scored here as well.
   in an online evaluation. This demo's judge uses none, so one evaluator
   serves the gate and live traffic.
 - The figures Lambda supports a figure from `run_python`'s output in the
-  same turn, or from the orders the session listed when the figure is one
-  the model is allowed to read off, as demo 06's README sets out.
+  same turn, or from the orders the session had listed by then when the
+  figure is one the model is allowed to read off, as demo 06's README sets
+  out.
+- `Builtin.Correctness` marked the latest-order turn down in two of the
+  runs here, with every figure right. The agent's own check had asked the
+  model to restate that reply, and the evaluator read the agent's
+  instruction as the customer's message. The gate's threshold for
+  Correctness leaves room for one turn in five for that reason.
 - A session that failed is reported by the online evaluation as an error
   on each evaluator, not as a score.
 - Demo 08's notes on the server, demo 07's on the traces and demo 06's on

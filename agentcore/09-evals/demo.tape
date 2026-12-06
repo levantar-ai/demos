@@ -34,7 +34,7 @@ Enter
 Sleep 3s
 Type `scores() { aws logs filter-log-events --region "$REGION" --log-group-name "$RESULTS" --start-time $(( ($(date +%s) - 86400) * 1000 )) --query 'events[].message' --output json | jq -r '.[] | fromjson | .attributes | select(."gen_ai.evaluation.score.label") | [."session.id"[0:18], ."gen_ai.evaluation.name", ."gen_ai.evaluation.score.value", ."gen_ai.evaluation.score.label"] | @tsv' | tail -9 | column -t -s $'\t'; }`
 Enter
-Type `why() { jq -r --arg s "$1" --arg e "$2" '.scenario_results[] | select(.scenario_id == $s) | .evaluator_results[] | select(.evaluator_id | startswith($e)) | .results[0] | "\(.label) (\(.value))", .explanation' results.json | fold -s -w 118 | head -14; }`
+Type `why() { jq -r --arg s "$1" --arg e "$2" '.scenario_results[] | select(.scenario_id == $s) | .evaluator_results[] | select(.evaluator_id | startswith($e)) | .results[0] | "\(.label) (\(.value))", .explanation' results.json | fold -s -w 118 | head -18; }`
 Enter
 Type `export PS1='\[\e[1;36m\]agentcore >\[\e[0m\] '; clear; printf '\033[3J'`
 Enter
@@ -86,7 +86,7 @@ Sleep 9s
 
 Type "clear"
 Enter
-Type "# the same evaluators score live sessions once they go idle, with no call from us"
+Type "# the two custom evaluators also score live sessions once they go idle, with no call from us"
 Enter
 Sleep 1s
 

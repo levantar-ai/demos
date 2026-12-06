@@ -72,28 +72,34 @@ def unsupported(spans, trace_id):
     """The figures in the trace's last answer that no tool returned, or None
     when the trace holds no answer to check."""
     answer, answered_at = None, -1
-    support = set()
+    results = []
     for span in spans:
         attributes = _attributes(span)
         operation = attributes.get("gen_ai.operation.name")
         in_trace = span.get("traceId") == trace_id
+        ended = span.get("endTimeUnixNano") or 0
         text = _choice(span)
         if text is None:
             continue
         if operation == "invoke_agent" and in_trace:
             # A turn the agent asked the model to restate has two; the later
             # one is what the customer was sent.
-            ended = span.get("endTimeUnixNano") or 0
             if ended >= answered_at:
                 answer, answered_at = text, ended
         elif operation == "execute_tool" and attributes.get("gen_ai.tool.status") == "success":
-            tool = attributes.get("gen_ai.tool.name")
-            if tool == RUN_PYTHON and in_trace:
-                support |= figures_in(text)
-            elif tool == LIST_ORDERS:
-                support |= read_figures(text)
+            results.append((attributes.get("gen_ai.tool.name"), in_trace, ended, text))
     if answer is None:
         return None
+    support = set()
+    for tool, in_trace, ended, text in results:
+        # Only what a tool had returned by the time of the answer. A later
+        # turn's orders cannot support an earlier turn's figure.
+        if ended > answered_at:
+            continue
+        if tool == RUN_PYTHON and in_trace:
+            support |= figures_in(text)
+        elif tool == LIST_ORDERS:
+            support |= read_figures(text)
     if answered_at > 0:
         support.add(str(datetime.fromtimestamp(answered_at / 1e9, tz=timezone.utc).year))
     return sorted(figure for figure in figures_claimed(answer) if figure not in support)

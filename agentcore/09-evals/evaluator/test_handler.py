@@ -64,6 +64,11 @@ def test_the_orders_from_an_earlier_turn_are_support():
     assert h.unsupported([earlier, answer("Order 1059 came to £228.0.")], TRACE) == []
 
 
+def test_the_orders_from_a_later_turn_are_not_support():
+    later = span("execute_tool", ORDERS, trace=EARLIER, tool=h.LIST_ORDERS, ended=ENDED + 1)
+    assert h.unsupported([later, answer("Order 1059 came to £228.0.")], TRACE) == ["1059", "228.0"]
+
+
 def test_a_failed_tool_result_is_not_support():
     failed = span("execute_tool", '[{"text": "743.80"}]', tool=h.RUN_PYTHON, status="error")
     assert h.unsupported([failed, answer("You spent £743.80.")], TRACE) == ["743.80"]
