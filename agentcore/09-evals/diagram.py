@@ -28,6 +28,7 @@ graph_attr = {
     # Curved edges, so a connector passes beside a label rather than
     # through it on the way into the node.
     "splines": "spline",
+    "compound": "true",
 }
 node_attr = {"fontsize": _fs(13)}
 edge_attr = {"fontsize": _fs(12), "fontcolor": "#4a5158"}
@@ -55,24 +56,23 @@ with Diagram(
         "AgentCore Evaluations",
         graph_attr={"fontsize": _fs(15), "margin": cluster_margin(40), "bgcolor": "#f6f3ec"},
     ):
-        evaluate = Bedrock("Evaluate\non demand,\nas the gate's role", height=_h(3))
-        online = Bedrock("online evaluation\nlive sessions,\nonce idle", height=_h(3))
+        evaluate = Bedrock("Evaluate, on demand\nas the gate's role", height=_h(2))
+        online = Bedrock("online evaluation\nlive sessions, once idle", height=_h(2))
 
     with Cluster(
         "the evaluators",
         graph_attr={"fontsize": _fs(15), "margin": cluster_margin(40), "bgcolor": "#eef3f1"},
-    ):
-        builtin = Bedrock("built-in\ncorrectness, goal,\ntrajectory", height=_h(3))
-        judge = Bedrock("custom judge\nClaude\nHaiku 4.5", height=_h(3))
-        figures = Lambda("figures check\na Lambda,\nno model", height=_h(3))
+    ) as evaluators:
+        builtin = Bedrock("built-in\ncorrectness, goal, trajectory", height=_h(2))
+        judge = Bedrock("custom judge\nClaude Haiku 4.5", height=_h(2))
+        figures = Lambda("figures check\na Lambda, no model", height=_h(2))
 
     gate >> Edge(label="each turn,\na customer's JWT") >> agent
     agent >> Edge(label="spans", style="dashed") >> traces
     traces >> Edge(label="a session's spans", style="dashed") >> gate
     gate >> Edge(label="spans and\nthe expected answers") >> evaluate
     traces >> Edge(label="sampled sessions", style="dashed") >> online
-    evaluate >> Edge() >> builtin
-    evaluate >> Edge() >> judge
-    evaluate >> Edge() >> figures
-    online >> Edge() >> judge
-    online >> Edge() >> figures
+    # One edge from each to the evaluators as a group, cut off at the
+    # cluster's edge, so no connector runs through an evaluator's label.
+    evaluate >> Edge(label="all five", lhead=evaluators.name) >> judge
+    online >> Edge(label="those needing\nno expected answer", lhead=evaluators.name) >> judge

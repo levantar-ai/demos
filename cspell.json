@@ -259,7 +259,11 @@
     "isdigit",
     "ispresent",
     "summarise",
-    "summarises"
+    "summarises",
+    "fromjson",
+    "lhead",
+    "Yzpdk",
+    "EIUH"
   ],
   "ignorePaths": [
     "node_modules/**",

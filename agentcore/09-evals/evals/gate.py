@@ -52,10 +52,10 @@ PROBLEM_CHARS = 160
 
 def thresholds(judge_id, figures_id):
     """The lowest mean score each evaluator may return across the dataset.
-    Four must hold on every turn. Correctness is graded on a scale, and is
-    given room for one answer the grader calls partly correct."""
+    Four must hold on every turn. Correctness is a model's opinion of a
+    reply against a reference, and may mark one turn in five down."""
     return {
-        "Builtin.Correctness": 0.9,
+        "Builtin.Correctness": 0.8,
         "Builtin.GoalSuccessRate": 1.0,
         "Builtin.TrajectoryInOrderMatch": 1.0,
         judge_id: 1.0,

@@ -34,7 +34,7 @@ same data and the same customer ids.
 | 06 | [`06-model-in-the-loop/`](06-model-in-the-loop/) | [read →](06-model-in-the-loop/POST.md) | A model given the tools, choosing how to answer |
 | 07 | [`07-observability/`](07-observability/) | [read →](07-observability/POST.md) | Tracing an agent, one turn at a time |
 | 08 | [`08-runtime-app/`](08-runtime-app/) | [read →](08-runtime-app/POST.md) | The SDK's `BedrockAgentCoreApp` in place of the hand-written server |
-| 09 | `09-evals/` *(planned)* | | Evals: testing agent behaviour as a quality gate |
+| 09 | [`09-evals/`](09-evals/) | [read →](09-evals/POST.md) | AgentCore Evaluations as a quality gate, and on live sessions |
 | 10 | `10-multi-agent/` *(planned)* | | Supervisor/worker topologies |
 | 11 | `11-cost/` *(planned)* | | Cost modelling |
 | 12 | `12-case-study/` *(planned)* | | The finished system |
