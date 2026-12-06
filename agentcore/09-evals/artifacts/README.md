@@ -32,7 +32,7 @@ One two-turn session was run and its 67 span records downloaded with the
 SDK's collector. Strands' `invoke_agent` and `execute_tool` spans carry a
 `gen_ai.choice` event whose `message` attribute is the agent's reply or the
 tool's result, which is what the handler reads. Run locally on those spans
-it returned `PASS` for both traces, and its 11 unit tests pass.
+it returned `PASS` for both traces, and its unit tests pass.
 
 ## The gate
 
@@ -184,5 +184,5 @@ Left as they are:
 ## Tests
 
 - `agent/`, 136 passed, with the image's pinned packages.
-- `evaluator/`, 11 passed.
+- `evaluator/`, 12 passed.
 - `evals/`, 7 passed.
