@@ -38,6 +38,7 @@ SERIES = [
     ("agentcore-06-model-in-the-loop", "Letting the model choose, with the tools the series built"),
     ("agentcore-07-observability", "Tracing an AgentCore agent, one turn at a time"),
     ("agentcore-08-runtime-app", "Moving an AgentCore agent onto the SDK's server"),
+    ("agentcore-09-evals", "A quality gate for an AgentCore agent with AgentCore Evaluations"),
 ]
 
 LINKEDIN_ICON = (
@@ -372,7 +373,10 @@ def main():
 
     description = re.sub(r"\s+", " ", text.split("## Longer version")[0])
     description = re.sub(r"^.*?TL;DR;?", "", description).strip()
-    description = description.split("SOURCE CODE")[0].strip()[:300]
+    description = description.split("SOURCE CODE")[0].strip()
+    if len(description) > 300:
+        # Cut at a word, not through one.
+        description = description[:300].rsplit(" ", 1)[0]
 
     minutes = reading_time(text)
 

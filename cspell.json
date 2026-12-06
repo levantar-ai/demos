@@ -257,7 +257,13 @@
     "uvicorn",
     "ASGI",
     "isdigit",
-    "ispresent"
+    "ispresent",
+    "summarise",
+    "summarises",
+    "fromjson",
+    "lhead",
+    "Yzpdk",
+    "EIUH"
   ],
   "ignorePaths": [
     "node_modules/**",
