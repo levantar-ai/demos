@@ -11,9 +11,9 @@ def run(*scenarios):
     return NS(scenario_results=list(scenarios))
 
 
-def scenario(status="COMPLETED", error=None, **results):
+def scenario(status="COMPLETED", error=None, scenario_id="s", **results):
     return NS(
-        scenario_id="s",
+        scenario_id=scenario_id,
         status=status,
         error=error,
         evaluator_results=[NS(evaluator_id=e, results=r) for e, r in results.items()],
@@ -52,4 +52,16 @@ def test_fails_on_an_evaluator_error_even_with_passing_scores():
 def test_fails_when_a_scenario_did_not_complete():
     good = scenario(**{"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]})
     _, passed = gate.verdict(*gate.score(run(good, scenario(status="FAILED", error="HTTP 424")), LIMITS), LIMITS)
+    assert not passed
+
+
+def test_a_trajectory_error_is_not_a_failure_where_the_dataset_expects_none():
+    refused = {"errorCode": "EvaluationRequestValidationError"}
+    limits = LIMITS | {"Builtin.TrajectoryInOrderMatch": 1.0}
+    scores = {"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]}
+    tracked = scenario(scenario_id="tracked", **scores, **{"Builtin.TrajectoryInOrderMatch": [{"value": 1.0}]})
+    declined = scenario(scenario_id="declined", **scores, **{"Builtin.TrajectoryInOrderMatch": [refused]})
+    _, passed = gate.verdict(*gate.score(run(tracked, declined), limits, {"declined"}), limits)
+    assert passed
+    _, passed = gate.verdict(*gate.score(run(tracked, declined), limits), limits)
     assert not passed

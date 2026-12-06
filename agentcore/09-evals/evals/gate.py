@@ -46,15 +46,17 @@ TURN_SECONDS = 300
 # CloudWatch needs a few minutes to index a turn's spans before they can be
 # read back; the runner waits this long once, after the last turn.
 INGESTION_SECONDS = 180
+# How much of a failure's message the verdict prints.
+PROBLEM_CHARS = 160
 
 
 def thresholds(judge_id, figures_id):
     """The lowest mean score each evaluator may return across the dataset.
-    The three in code or with a yes or no answer must hold on every turn;
-    the two a model grades on a scale are given room for the grader."""
+    Four must hold on every turn. Correctness is graded on a scale, and is
+    given room for one answer the grader calls partly correct."""
     return {
-        "Builtin.Correctness": 0.8,
-        "Builtin.GoalSuccessRate": 0.75,
+        "Builtin.Correctness": 0.9,
+        "Builtin.GoalSuccessRate": 1.0,
         "Builtin.TrajectoryInOrderMatch": 1.0,
         judge_id: 1.0,
         figures_id: 1.0,
@@ -84,16 +86,20 @@ def invoker(url, token):
     return invoke
 
 
-def score(result, limits):
+def score(result, limits, untracked=frozenset()):
     """Mean score per evaluator, and every reason the run cannot be trusted:
-    a scenario that did not complete, an evaluator that returned an error."""
+    a scenario that did not complete, an evaluator that returned an error.
+    `untracked` names the scenarios the dataset gives no expected trajectory
+    for; the trajectory evaluator refuses those, and that is not a failure."""
     values = {evaluator: [] for evaluator in limits}
     problems = []
     for scenario in result.scenario_results:
         if scenario.status != "COMPLETED":
-            problems.append(f"{scenario.scenario_id}: {scenario.error or scenario.status}")
+            problems.append(f"{scenario.scenario_id}: {(scenario.error or scenario.status)[:PROBLEM_CHARS]}")
             continue
         for evaluator in scenario.evaluator_results:
+            if evaluator.evaluator_id.startswith("Builtin.Trajectory") and scenario.scenario_id in untracked:
+                continue
             for entry in evaluator.results:
                 if "errorCode" in entry:
                     problems.append(f"{scenario.scenario_id}: {evaluator.evaluator_id}: {entry['errorCode']}")
@@ -111,7 +117,7 @@ def verdict(means, problems, limits):
         ok = mean is not None and mean >= limit
         passed = passed and ok
         shown = "no score" if mean is None else f"{mean:.2f}"
-        lines.append(f"  {'pass' if ok else 'FAIL'}  {evaluator:<40} {shown:>8}  (needs {limit:.2f})")
+        lines.append(f"  {'pass' if ok else 'FAIL'}  {evaluator:<50} {shown:>8}  (needs {limit:.2f})")
     lines += [f"  FAIL  {problem}" for problem in problems]
     return lines, passed
 
@@ -147,7 +153,8 @@ def main():
     if len(sys.argv) > 1:
         pathlib.Path(sys.argv[1]).write_text(result.model_dump_json(indent=2))
 
-    lines, passed = verdict(*score(result, limits), limits)
+    untracked = {s.scenario_id for s in dataset.scenarios if not getattr(s, "expected_trajectory", None)}
+    lines, passed = verdict(*score(result, limits, untracked), limits)
     print("\n".join(lines))
     print("gate passed" if passed else "gate failed")
     return 0 if passed else 1

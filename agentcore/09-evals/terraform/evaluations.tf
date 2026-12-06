@@ -19,8 +19,9 @@ locals {
   judge_profile_arn = data.aws_bedrock_inference_profile.judge.inference_profile_arn
   evaluator_arn     = "arn:aws:bedrock-agentcore:${var.aws_region}:${data.aws_caller_identity.current.account_id}:evaluator"
 
-  # The built-in evaluators the gate scores with. Their ARNs have no Region
-  # and no account, as the Evaluations overview page gives them.
+  # The built-in evaluators the gate scores with. The overview page writes
+  # their ARNs with no Region and no account; IAM is asked about them in the
+  # caller's own Region and account, which is the form the policy needs.
   gate_builtins = ["Builtin.Correctness", "Builtin.GoalSuccessRate", "Builtin.TrajectoryInOrderMatch"]
 }
 
@@ -230,7 +231,7 @@ resource "aws_iam_role_policy" "gate" {
           "bedrock-agentcore:GetEvaluator"
         ]
         Resource = concat(
-          [for id in local.gate_builtins : "arn:aws:bedrock-agentcore:::evaluator/${id}"],
+          [for id in local.gate_builtins : "${local.evaluator_arn}/${id}"],
           [
             aws_bedrockagentcore_evaluator.judge.evaluator_arn,
             aws_bedrockagentcore_evaluator.figures.evaluator_arn,
@@ -251,29 +252,25 @@ resource "aws_iam_role_policy" "gate" {
       },
       {
         # GetQueryResults takes a query id, not a log group, so it cannot be
-        # scoped; it returns only the results of a query this role started.
+        # scoped. The runtime's group is encrypted with the demo key, and
+        # reading it through a query needs no KMS permission of the role's.
         Sid      = "ReadQueryResults"
         Effect   = "Allow"
         Action   = ["logs:GetQueryResults"]
         Resource = "*"
       },
       {
-        # The runtime's group is encrypted with the demo key (post 07).
-        Sid      = "DecryptTheRuntimeLogs"
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = aws_kms_key.demo.arn
-      },
-      {
+        # The custom judge's model is invoked as the caller. The built-in
+        # evaluators' models are the service's and need nothing here.
         Sid      = "TheJudgeModelThroughItsProfile"
         Effect   = "Allow"
-        Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+        Action   = ["bedrock:InvokeModel"]
         Resource = local.judge_profile_arn
       },
       {
         Sid      = "TheJudgeModelItself"
         Effect   = "Allow"
-        Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+        Action   = ["bedrock:InvokeModel"]
         Resource = data.aws_bedrock_inference_profile.judge.models[*].model_arn
         Condition = {
           StringEquals = {
@@ -282,9 +279,10 @@ resource "aws_iam_role_policy" "gate" {
         }
       },
       {
+        # The code-based evaluator's Lambda is invoked as the caller too.
         Sid      = "TheFiguresCheck"
         Effect   = "Allow"
-        Action   = ["lambda:InvokeFunction", "lambda:GetFunction"]
+        Action   = ["lambda:InvokeFunction"]
         Resource = aws_lambda_function.figures.arn
       }
     ]
@@ -352,12 +350,6 @@ resource "aws_iam_role_policy" "evaluations" {
         ]
       },
       {
-        Sid      = "DecryptTheRuntimeLogs"
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = aws_kms_key.demo.arn
-      },
-      {
         # The service writes each score as a log event to a group it names
         # after the configuration's id.
         Sid    = "WriteTheResults"
@@ -400,7 +392,7 @@ resource "aws_iam_role_policy" "evaluations" {
       {
         Sid      = "TheFiguresCheck"
         Effect   = "Allow"
-        Action   = ["lambda:InvokeFunction", "lambda:GetFunction"]
+        Action   = ["lambda:InvokeFunction"]
         Resource = aws_lambda_function.figures.arn
       }
     ]
