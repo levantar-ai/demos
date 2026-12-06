@@ -41,7 +41,7 @@ Enter
 Sleep 2s
 Show
 
-Type "# the order agent from post 08, unchanged. this post scores what it does, with AgentCore Evaluations"
+Type "# the order agent from post 08, its code unchanged. this post scores what it does, with AgentCore Evaluations"
 Enter
 Sleep 1.5s
 

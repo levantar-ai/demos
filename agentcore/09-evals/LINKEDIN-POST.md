@@ -6,7 +6,7 @@ og:image renders the 1200x630 card. The demo video uploads natively too.
 
 ---
 
-Post nine of the AgentCore series, where one order support agent gains a capability with each post. This time nothing in the agent changes. It gets scored, with AgentCore Evaluations.
+Post nine of the AgentCore series, where one order support agent gains a capability with each post. This time none of the agent's code changes. It gets scored, with AgentCore Evaluations.
 
 A model decides what this agent calls and what it says, and unit tests cannot see that. One sentence added to the system prompt left all 136 of them passing, and had the agent trying to look up another customer's orders for anyone who said they were helping a friend.
 

@@ -1,43 +1,34 @@
 # defects pass, gpt-5.6-sol
 
-### 1. Major — The customer bearer token is still sent through Cognito `ClientMetadata`
+### 1. Major — A raw customer bearer token is placed in Cognito `ClientMetadata`
 
 **File:** `agentcore/09-evals/exchange/handler.py`
 
 > `ClientMetadata={"subject_token": subject_token, "grant": TOKEN_EXCHANGE_GRANT},`
 
-The source itself acknowledges:
+The accompanying comment correctly notes that Cognito says not to put sensitive information in `ClientMetadata`. The deployed implementation nevertheless puts the customer’s access token there. Cognito does not encrypt, validate, or securely store this field as sensitive credential material.
 
-> “Cognito's API reference says not to send sensitive information in ClientMetadata ... and a bearer token is sensitive.”
-
-This deployable stack nevertheless places the raw customer access token in a field Cognito explicitly says is not encrypted, validated, or stored securely. Labeling the exchange a teaching component does not remove the credential exposure.
-
-**Fix:** Pass only a random, short-lived, single-use handle in `ClientMetadata`. Have the verify trigger validate the challenge token and store the verified claims under that handle in an encrypted TTL store; have the pre-token trigger atomically consume the record. Alternatively, use a managed IdP with supported token exchange.
+**Fix:** Put only a random, short-lived, single-use handle in `ClientMetadata`. After validating the challenge answer, store the verified claims under that handle in an encrypted TTL store; have the pre-token trigger atomically consume them. Alternatively, use an IdP with supported token exchange rather than this custom flow.
 
 ---
 
-### 2. Major — The figures evaluator can use evidence produced after the answer it is scoring
+### 2. Major — Recreating a Cognito username can expose the new customer’s orders to an old token
 
-**File:** `agentcore/09-evals/evaluator/handler.py`
+**Files:** `agentcore/09-evals/agent/main.py`, `agentcore/09-evals/exchange/triggers.py`
 
-> `elif tool == LIST_ORDERS:`  
-> `    support |= read_figures(text)`
+> “an administrator can delete a username and create it again for someone else”
 
-The evaluator receives all spans in the session but applies neither a trace restriction nor a timestamp cutoff to `list_orders` results. Consequently, when scoring an earlier trace, an order result from a later turn can retroactively support a figure in the earlier answer. A hallucinated figure can therefore pass if it happens to appear in a subsequent tool result.
+> `"customer_id": claims["username"],`
 
-This does not implement the post’s claimed provenance check:
+The code recognizes that usernames can be reassigned, but order authorization continues to use that username as the tenant identity. Runtime JWT validation and `subject.validate()` are offline signature/claim checks; they do not verify that the token’s `sub` is still the current owner of the username. A still-valid token issued before deletion can therefore be exchanged again and obtain `customer_id=c-1000`, allowing access to orders assigned to a newly created `c-1000` user.
 
-**File:** `agentcore/09-evals/POST.md`
+Keying memory by `sub` avoids this problem for memory but not for the order service or Cedar policy.
 
-> “every calculated figure in its reply appears in what a tool returned”
-
-Evidence returned after the reply cannot support that reply.
-
-**Fix:** First identify the final answer and its timestamp, then accept tool evidence only from successful calls completed before that answer. Keep `run_python` restricted to the target trace, and permit order-list evidence only from the target or preceding serialized traces—not later traces. Add a test where a later turn returns the previously unsupported figure.
+**Fix:** Use an immutable tenant binding, preferably the Cognito `sub`, for order ownership and Cedar authorization. If business customer IDs must remain separate, maintain and validate a current `sub`-to-customer binding in trusted storage during exchange, including a binding/version check that invalidates tokens issued before reassignment.
 
 ---
 
-### 3. Major — The default model is Legacy, while validation rejects active successor families
+### 3. Major — The default runtime model is Legacy, and validation prevents selecting active successor families
 
 **File:** `agentcore/09-evals/terraform/variables.tf`
 
@@ -45,32 +36,44 @@ Evidence returned after the reply cannot support that reply.
 
 > `claude-(sonnet|haiku|opus)-4-5-...`
 
-Claude Opus 4.5 is now a Legacy Bedrock model. New or inactive accounts can therefore encounter the same access failure already captured for Sonnet 4.5. In addition, the validation permits only Claude 4.5 profiles, preventing users from selecting an active successor model outside that naming pattern.
+Claude Opus 4.5 is now a Legacy Bedrock model. New or inactive accounts can therefore fail with the same provider lifecycle error already recorded for Sonnet 4.5. The validation also permits only Claude 4.5 IDs, preventing users from selecting an active successor family without editing the module.
 
-The captured successful run only establishes that this account could invoke Opus 4.5 at that time; it does not support it as a currently deployable default.
+The captured successful deployment proves only that this account could invoke Opus 4.5 at the time of that run.
 
-**Fix:** Change the runtime default to a currently Active inference profile available in the target Region. Relax validation to accept supported system inference-profile IDs rather than hard-coding the Claude 4.5 family. Apply the same lifecycle review to the judge default.
+**Fix:** Set the runtime default to a currently Active inference profile available in the target Region. Remove or broaden the family-specific regex and let the `aws_bedrock_inference_profile` lookup and service validation reject unsupported IDs. Apply the same lifecycle review to `judge_model_id`.
 
 ---
 
-### 4. Minor — The “every figure came from a tool” description remains factually inaccurate
+### 4. Minor — Claims that the post-08 agent is unchanged are false because its model changed
 
-**Files:** `agentcore/09-evals/README.md`, `agentcore/09-evals/terraform/evaluations.tf`
+**Files:** `agentcore/09-evals/LINKEDIN-POST.md`, `agentcore/09-evals/README.md`
 
-> “every figure in the answer came from a tool”
+> “This time nothing in the agent changes.”
+
+> “Demo 08's agent, unchanged”
+
+The artifacts and `POST.md` state that demos 06–08 used Claude Sonnet 4.5 while this demo uses Claude Opus 4.5. Changing the foundation model changes the agent even if its Python code is byte-for-byte identical.
+
+**Fix:** Say that no application code changes, while explicitly noting the model migration from Sonnet 4.5 to Opus 4.5.
+
+---
+
+### 5. Minor — The figures evaluator is described more strongly than it behaves
+
+**Files:** `agentcore/09-evals/README.md`, `agentcore/09-evals/terraform/evaluations.tf`, `agentcore/09-evals/evaluator/handler.py`
+
+> “the figures in the answer appear in what a tool returned”
 
 > `description = "Checks that each figure in a reply appears in what a tool returned..."`
 
-The implementation intentionally exempts identifiers and date forms, accepts the trace year without a tool result, and rejects short whole numbers found in order rows. The tests demonstrate both mismatches:
+The implementation intentionally:
 
-**File:** `agentcore/09-evals/evaluator/test_handler.py`
+- excludes identifiers and several date forms;
+- accepts the trace year without a tool returning it;
+- rejects short whole numbers found in order rows.
 
-> `assert h.unsupported(spans + [answer("Order 1059 had 2 items.")], TRACE) == ["2"]`
+The tests demonstrate both mismatches: `2026` can pass with no tool result, while an `items: 2` tool result does not support the answer’s `2`. Therefore it does not check that every figure came from a tool.
 
-> `assert h.unsupported([answer("Nothing yet in 2026.")], TRACE) == []`
-
-Thus not every accepted figure came from a tool, and not every figure that came from a tool is accepted. The detailed README notes disclose these limitations, but the summary and evaluator metadata still make a stronger claim.
-
-**Fix:** Consistently describe it as a lexical heuristic for unsupported calculated-number strings, including its year/date/identifier exemptions and treatment of short integers. Update the README summary and evaluator description; version the evaluator if its service-side metadata must be replaced.
+**Fix:** Describe it as a lexical heuristic for selected calculated-number strings, using current-trace code output, prior order-list output, and the trace year, with documented identifier/date and short-integer rules. Updating the service-side evaluator description will require a new evaluator version because the online evaluator locks it.
 
 not ready

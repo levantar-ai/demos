@@ -154,8 +154,8 @@ def handler(event, context):
     return {"label": "PASS", "value": 1.0, "explanation": "Every figure checked in the answer appears in what a tool returned."}
 ```
 
-A check that can be written as code should be. It needs no model call and
-returns the same answer every time.
+A check that can be written as code should be. This one needs no model
+call and returns the same answer for the same spans.
 
 ## 4 - The gate
 
@@ -274,8 +274,8 @@ There is no expected answer on live traffic, so only evaluators that need
 none can run here. The scores are for alarms and for finding the sessions
 worth reading, which then become scenarios in the dataset.
 
-> NOTE: a custom evaluator used by an online evaluation is locked against
-> changes. The judge's name carries a version, so changing its instructions
+> NOTE: a custom evaluator in use by an enabled online evaluation is locked
+> against changes. The judge's name carries a version, so changing its instructions
 > creates a new evaluator and moves the online evaluation to it.
 
 ## Conclusion

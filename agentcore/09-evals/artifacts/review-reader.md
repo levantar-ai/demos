@@ -1,40 +1,37 @@
 # reader pass, gpt-5.6-sol
 
-Checked against current AWS and HashiCorp documentation as of **December 6, 2026**.
-
 ## 1. Claims that are wrong
 
-- **The trajectory evaluator cannot simply be omitted for the no-tool scenario in one normal dataset-runner invocation.** Current dataset rules require every scenario to contain a **non-empty** `expected_trajectory` whenever a trajectory evaluator is selected. The post must either run that evaluator against a filtered dataset/subset or replace it with a custom “no unexpected tool call” check. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-evaluations-schema.html?utm_source=openai))
-- **“This runtime’s log group … is the only one the gate reads” conflicts with the SDK collector described.** `CloudWatchAgentSpanCollector` queries both the runtime log group and `aws/spans`; post 07 also says gateway, memory and Lambda spans go to `aws/spans`. The gate role therefore needs access to both unless the implementation uses unified trace delivery or a custom collector. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-evaluations-on-demand.html?utm_source=openai))
+- **The build role is not limited to “this runtime’s log group … and nothing else.”** The documented `CloudWatchAgentSpanCollector` queries both the runtime log group and the account-shared `aws/spans` group. Granting Logs Insights access to `aws/spans` exposes structural spans for other agents in that account and Region; filtering by session ID is not an IAM boundary. Use a dedicated staging account, unified trace destination plus a custom collector, or acknowledge the broader read scope. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-evaluations-on-demand.html))
+
+No other clear factual errors stood out.
 
 ## 2. Claims stronger than the evidence supports
 
-- **“Needs nothing more to be evaluated”** is too broad. Evaluation still depends on supported instrumentation, observability, Transaction Search, session identifiers and correctly delivered content-bearing spans. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ondemand-evaluations-prereqs.html?utm_source=openai))
-- **“The service invokes … the Lambda as whoever called it”** conflates authorization with execution identity. AWS requires the on-demand caller to have Lambda permissions, but its code-evaluator documentation describes an execution role granting the Evaluations service permission to invoke the function. State the required permissions rather than asserting the downstream principal. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ondemand-evaluations-prereqs.html?utm_source=openai))
-- **“No data leaked, because Cedar refused the call”** proves only that this backend invocation was denied. The reply/assertions support “no leak in this trace,” but Cedar denial alone does not rule out disclosure from prior context, memory, another tool or model knowledge.
-- **“Evaluations cover what the model does”** should be “evaluate selected, trace-visible behaviour against the chosen evaluators.” They do not establish general correctness or security outside the dataset and sampled sessions.
+- **“A check that can be written as code … returns the same answer every time.”** That is true only for deterministic code given identical, complete input. Code-based evaluators may call external APIs, fail or time out, and their session spans may be truncated above the 6 MB Lambda payload limit. The specific numeric check may be deterministic; code-based evaluators generally are not guaranteed to be. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-based-evaluators.html))
+- **“A custom evaluator used by an online evaluation is locked against changes.”** More precisely, it is locked while referenced by an **enabled/active** online evaluation. The unconditional wording is too broad. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/create-online-evaluations.html))
+- **“With no change to the agent”** is true for this already-instrumented agent, not generally. Evaluations require supported, correctly attributed telemetry and Transaction Search; unsupported scopes or missing content produce empty or failed evaluations. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/diagnose-evaluation-skill-source.html?utm_source=openai))
 
-## 3. What a reproducing reader would trip over
+## 3. What a reader reproducing it would trip over
 
-- The trajectory/no-trajectory dataset contradiction above is a blocker.
-- The IAM description omits the second log group and the concrete CloudWatch Logs actions such as `StartQuery` and `GetQueryResults`. The gate also needs `Evaluate`, model invocation and Lambda invocation permissions. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/diagnose-evaluation-skill-source.html?utm_source=openai))
-- A fixed **180-second sleep may be flaky**: AWS advises allowing roughly 2–5 minutes for telemetry ingestion. Polling for complete traces would be safer than relying only on elapsed time. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ondemand-evaluations-prereqs.html?utm_source=openai))
-- Online evaluation requires the exact OpenTelemetry `serviceName`; when selecting a runtime log group, spans must be delivered there rather than only to `aws/spans`. Neither detail appears in the walkthrough. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/create-online-evaluations.html?utm_source=openai))
-- The text does not pin the AgentCore SDK or AWS provider version. The online-evaluation Terraform resource arrived in AWS provider v6.47.0, so older installations will report an unknown resource. ([github.com](https://github.com/hashicorp/terraform-provider-aws/issues/47210?utm_source=openai))
+- **The trajectory scenario split is essential but unexplained.** Current dataset-runner documentation says that if a trajectory evaluator is selected, every scenario must have a non-empty `expected_trajectory`. The friend scenario intentionally has none. A single ordinary runner configuration containing all five evaluators therefore will not reproduce the described behavior; the script must split/filter scenarios or run evaluator subsets separately. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-evaluations-schema.html?utm_source=openai))
+- **Telemetry prerequisites are inherited from earlier posts.** The reader needs Transaction Search, Strands OTEL support/ADOT, observability enabled, supported instrumentation scopes, and captured prompt/tool/result content. Merely having ordinary application logs is insufficient. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/diagnose-evaluation-skill-source.html?utm_source=openai))
+- **A fixed 180-second wait can make CI flaky.** It is the runner default, but AWS separately advises allowing two to five minutes for telemetry ingestion. Missing-score fail-closed behavior can therefore block a good build because of ingestion lag rather than agent quality. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-evaluations-on-demand.html))
+- **Evaluator replacement needs Terraform lifecycle handling.** `evaluator_name` forces replacement, while an active online evaluation prevents modification or deletion. Versioning the name may require `create_before_destroy` or a staged disable/update/delete sequence. ([github.com](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_evaluator.html.markdown?utm_source=openai))
+- **The complete on-demand IAM requirements are easy to miss:** `bedrock-agentcore:Evaluate`, model invocation, Lambda invocation for code evaluators, and access to both CloudWatch groups. The Lambda must also be in the same Region. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ondemand-evaluations-prereqs.html?utm_source=openai))
 
-## 4. Production gaps — **scope, not defects**
+## 4. Production gaps — scope, not defects
 
-- **Dataset quality:** four scenarios are a useful demonstration, not enough to estimate regression rates, judge agreement or prompt robustness.
-- **Gate reliability:** no repeated runs, evaluator calibration, human-labelled validation set or policy for judge disagreement.
-- **Cost and capacity:** online evaluation incurs evaluator/model and CloudWatch costs and is subject to token, rate, span and payload quotas. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/bedrock-agentcore-limits.html?utm_source=openai))
-- **Large sessions:** code-evaluator Lambda input is capped at 6 MB and may contain truncated spans, which matters for “every figure came from a tool” guarantees. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-based-evaluators.html))
-- **Operations:** no treatment of canary rollout, rollback, alarms, missing telemetry versus genuine quality failures, evaluator outages or retention/access controls for customer-bearing traces.
+- **Dataset strength:** four scenarios and one run each provide a smoke gate, not strong regression evidence. Production teams would add repeated runs, more boundary cases, held-out cases, baseline comparison and judge-to-human calibration.
+- **Version provenance:** record the exact dataset revision, agent image digest, prompt, application model, judge model, evaluator IDs and SDK/provider versions in the result artifact.
+- **Operational policy:** define retries for missing spans and throttling separately from genuine low scores, plus alarms for online-evaluation errors and stale/no-result conditions. AgentCore has explicit evaluation quotas that can matter at CI or production scale. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/get-online-evaluations.html?utm_source=openai))
+- **Privacy and retention:** prompts, replies and tool inputs/results are copied into traces and evaluation outputs. A production treatment should cover redaction, CloudWatch retention, KMS keys and who may read judge explanations. ([docs.aws.amazon.com](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/supported-frameworks-generic.html?utm_source=openai))
+- **Promotion mechanics:** the post stops at exit status; it does not cover immutable staging targets, rollback, waivers or distinguishing a flaky evaluation from a candidate regression.
 
-## 5. Drift or excess explanation
+## 5. Drift or excess detail
 
-- No major subject drift.
-- The IAM paragraph is overlong for the result it delivers and still lacks the exact usable policy; either show the complete policy or reduce it to one sentence.
-- The “no ground truth on live traffic” point is explained in both sections 3 and 6 and can be stated once.
-- The conclusion repeats the gate/dataset thesis already made in sections 4 and 5.
+- No material subject drift. The online-evaluation section broadens beyond the build gate, but it is promised in the TL;DR and completes the lifecycle.
+- The IAM/shared-log-group paragraph is denser than the gate narrative needs and contains the misleading least-privilege claim; it belongs in a setup/security appendix.
+- The note describing how the first dataset missed the attempted tool call is especially useful and should remain.
 
-**Verdict: Strong, practical demonstration, but the trajectory-dataset contradiction and incorrect single-log-group IAM claim must be fixed before publication.**
+**Verdict: Technically sound as a small demonstrator, but the shared-log-group security claim and unexplained trajectory-run split should be fixed before publication.**

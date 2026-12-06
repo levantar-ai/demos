@@ -1,8 +1,8 @@
 # 09 — Evaluations as a quality gate
 
-Demo 08's agent, unchanged, scored by AgentCore Evaluations. The agent's
-code, its tools, the identity chain, the Cedar policy and the tracing are
-demo 08's. What this demo adds sits beside the agent.
+Demo 08's agent, scored by AgentCore Evaluations. The agent's code, its
+tools, the identity chain, the Cedar policy and the tracing are demo 08's.
+Its model is now Claude Opus 4.5, for the reason in the notes below. What this demo adds sits beside the agent.
 
 - `evals/dataset.json` is a golden dataset, four conversations a customer
   could have with what a good answer says, which tools a good turn calls

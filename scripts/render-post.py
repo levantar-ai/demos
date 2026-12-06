@@ -373,7 +373,10 @@ def main():
 
     description = re.sub(r"\s+", " ", text.split("## Longer version")[0])
     description = re.sub(r"^.*?TL;DR;?", "", description).strip()
-    description = description.split("SOURCE CODE")[0].strip()[:300]
+    description = description.split("SOURCE CODE")[0].strip()
+    if len(description) > 300:
+        # Cut at a word, not through one.
+        description = description[:300].rsplit(" ", 1)[0]
 
     minutes = reading_time(text)
 

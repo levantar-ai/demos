@@ -145,6 +145,35 @@ them.
 - The figures evaluator was replaced the same way as the judge, one apply
   with `create_before_destroy` and a new name.
 
+- During the first recording of the video `Builtin.Correctness` scored
+  0.80. It marked the latest-order turn `Incorrect` with every figure
+  right, as in run 5, and the gate passed on its threshold of 0.8.
+
+## Review
+
+`scripts/review-post.py` was run four times, and `review-defects.md` and
+`review-reader.md` are the last round. What changed because of it: the
+gate fails on a missing or extra score and counts one a turn or one a
+session, the scenario with no expected trajectory is kept from the
+trajectory evaluator, the gate reads only the runtime's log group and its
+role lost `aws/spans`, the results log group has a retention and the demo
+key, the figures evaluator takes only what a tool had returned by the time
+of the answer and is described as a comparison of text, and the post says
+the gate runs against a deployed agent.
+
+Left as they are:
+
+- The exchange passing the customer's token in Cognito `ClientMetadata`,
+  and order ownership keyed by the pool's username. Both are demo 05's
+  design, carried forward unchanged. Post 05 quotes Cognito's warning
+  about `ClientMetadata` where it shows that call.
+- The claim that Claude Opus 4.5 is legacy. `aws bedrock
+  get-foundation-model` reported it `ACTIVE` in `us-east-1` on the day of
+  the run, and Claude Sonnet 4.5 `LEGACY`.
+- The claim that the gate's role must read `aws/spans`. The gate's
+  collector does not query it, and runs 8 to 10 scored every turn without
+  it.
+
 ## Refusals
 
 | Request | Result |
