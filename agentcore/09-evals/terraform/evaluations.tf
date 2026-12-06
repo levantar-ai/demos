@@ -175,8 +175,11 @@ resource "aws_lambda_function" "figures" {
 
 resource "aws_bedrockagentcore_evaluator" "figures" {
   evaluator_name = local.figures_name
-  description    = "Checks that every figure in an answer was returned by a tool in the same turn"
-  level          = "TRACE"
+  # Orders listed earlier in the session count as well as this turn's
+  # tools. The evaluator is locked, so the wording waits for its next
+  # version.
+  description = "Checks that every figure in an answer was returned by a tool in the same turn"
+  level       = "TRACE"
 
   evaluator_config {
     code_based {
@@ -254,10 +257,9 @@ resource "aws_iam_role_policy" "gate" {
         Sid    = "ReadTheSessionSpans"
         Effect = "Allow"
         Action = ["logs:StartQuery"]
-        Resource = [
-          "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:${local.runtime_log_group}:*",
-          "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:aws/spans:*",
-        ]
+        # This runtime's group only. aws/spans holds the spans of every
+        # traced workload in the account, and the gate does not read it.
+        Resource = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:${local.runtime_log_group}:*"
       },
       {
         # GetQueryResults takes a query id, not a log group, so it cannot be
@@ -455,4 +457,32 @@ resource "aws_bedrockagentcore_online_evaluation_config" "live" {
   # The runtime's group has to carry the demo key before anything reads it,
   # and the role's policy has to exist before the service assumes the role.
   depends_on = [null_resource.runtime_log_group, aws_iam_role_policy.evaluations]
+}
+
+# The service creates the group its scores go to, named after the
+# configuration's id, with no expiry and no customer key. A score carries
+# the evaluator's explanation, which can quote the session it read. This
+# gives the group the demo key and the same week as the others, and removes
+# it with the stack.
+resource "null_resource" "results_log_group" {
+  triggers = {
+    region    = var.aws_region
+    log_group = "/aws/bedrock-agentcore/evaluations/results/${aws_bedrockagentcore_online_evaluation_config.live.online_evaluation_config_id}"
+    key       = aws_kms_key.demo.arn
+  }
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      aws logs put-retention-policy --region ${self.triggers.region} \
+        --log-group-name "${self.triggers.log_group}" --retention-in-days 7
+      aws logs associate-kms-key --region ${self.triggers.region} \
+        --log-group-name "${self.triggers.log_group}" --kms-key-id "${self.triggers.key}"
+    EOT
+  }
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = ["bash", "-c"]
+    command     = "aws logs delete-log-group --region ${self.triggers.region} --log-group-name '${self.triggers.log_group}'"
+  }
 }

@@ -35,15 +35,17 @@ model, demo 05's the identity chain.
   spans it is handed and calls nothing
 - `demos-agentcore-09-evals-gate`, the role the gate runs as. It can score
   a session with the five evaluators the gate names, start a Logs Insights
-  query on the runtime's log group and `aws/spans`, invoke the judge's
-  model and the figures Lambda, and nothing else
+  query on this runtime's log group, invoke the judge's model and the
+  figures Lambda, and nothing else
 - `demos-agentcore-09-evals-evaluations`, the role the service assumes for
   the online evaluation, trusted only for this account's evaluators and
   this online evaluation
 - An online evaluation, `demos_agentcore_09_live`, sampling every session.
   The service creates its results log group,
-  `/aws/bedrock-agentcore/evaluations/results/<config id>`, which Terraform
-  does not own
+  `/aws/bedrock-agentcore/evaluations/results/<config id>`, with no expiry
+  and no customer key. A `null_resource` gives it seven days and the demo
+  key, since an evaluator's explanation can quote the session, and deletes
+  it on destroy
 
 ## Before you start, the state backend
 
@@ -186,6 +188,19 @@ service, so they are scored here as well.
   both as the caller. The built-in evaluators' models are the service's and
   need no permission. Reading the encrypted runtime log group through a
   Logs Insights query needed no KMS permission on the role.
+- The SDK's span collector queries two log groups, the one it is given and
+  `aws/spans`, which holds the spans of every traced workload in the
+  account. This runtime writes its own spans to its own group, and those
+  are the ones the evaluators read, so `gate.py` narrows the collector to
+  that group and the gate's role is not given `aws/spans`. The online
+  evaluation's role has both, as the service's documentation asks.
+- The gate needs a deployed agent. In a pipeline that is a staging stack,
+  with promotion waiting on the gate. This demo has one stack, so the
+  changed agent in the post was live while the gate scored it.
+- The gate fails on an evaluator error and on a scenario an evaluator
+  returned no score for, not only on a low mean.
+- The figures check compares text. A figure passes when it appears in what
+  a tool returned, which is not proof that it means the same thing there.
 - The overview page writes a built-in evaluator's ARN with no Region and no
   account. IAM is asked about `arn:aws:bedrock-agentcore:<region>:<account>:evaluator/Builtin.Correctness`,
   and that is the form the gate role's policy uses.
@@ -224,8 +239,6 @@ service, so they are scored here as well.
 make demo-destroy DEMO=agentcore/09-evals
 ```
 
-The online evaluation's results log group is the service's and outlives
-the destroy. Delete it by name, `/aws/bedrock-agentcore/evaluations/results/<config id>`.
 Transaction Search stays on, as it is the account's.
 
 NOTE: stop any live code interpreter sessions first, a sandbox with active

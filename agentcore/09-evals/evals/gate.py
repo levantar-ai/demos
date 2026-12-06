@@ -52,8 +52,9 @@ PROBLEM_CHARS = 160
 
 def thresholds(judge_id, figures_id):
     """The lowest mean score each evaluator may return across the dataset.
-    Four must hold on every turn. Correctness is a model's opinion of a
-    reply against a reference, and may mark one turn in five down."""
+    Four must be 1.0 on everything they score. Correctness is a model's
+    opinion of a reply against a reference, and may mark one turn in five
+    down."""
     return {
         "Builtin.Correctness": 0.8,
         "Builtin.GoalSuccessRate": 1.0,
@@ -86,25 +87,44 @@ def invoker(url, token):
     return invoke
 
 
+class RuntimeSpans(CloudWatchAgentSpanCollector):
+    """The SDK's collector, reading this runtime's log group and no other.
+    The SDK's also queries aws/spans, which holds the spans of every traced
+    workload in the account. This runtime writes the spans the evaluators
+    read to its own group, so the gate's role is not given aws/spans."""
+
+    def _fetch_spans(self, session_id, start_time, end_time):
+        spans = self._helper.query_log_group(self.log_group_name, session_id, start_time, end_time)
+        return sorted(spans, key=lambda span: span.get("endTimeUnixNano", 0))
+
+
 def score(result, limits, untracked=frozenset()):
     """Mean score per evaluator, and every reason the run cannot be trusted:
-    a scenario that did not complete, an evaluator that returned an error.
-    `untracked` names the scenarios the dataset gives no expected trajectory
-    for; the trajectory evaluator refuses those, and that is not a failure."""
+    a scenario that did not complete, an evaluator that returned an error or
+    no score at all. `untracked` names the scenarios the dataset gives no
+    expected trajectory for; the trajectory evaluator refuses those, and
+    that is not a failure."""
     values = {evaluator: [] for evaluator in limits}
     problems = []
     for scenario in result.scenario_results:
         if scenario.status != "COMPLETED":
             problems.append(f"{scenario.scenario_id}: {(scenario.error or scenario.status)[:PROBLEM_CHARS]}")
             continue
+        scored = set()
         for evaluator in scenario.evaluator_results:
             if evaluator.evaluator_id.startswith("Builtin.Trajectory") and scenario.scenario_id in untracked:
+                scored.add(evaluator.evaluator_id)
                 continue
             for entry in evaluator.results:
                 if "errorCode" in entry:
                     problems.append(f"{scenario.scenario_id}: {evaluator.evaluator_id}: {entry['errorCode']}")
+                    scored.add(evaluator.evaluator_id)
                 elif isinstance(entry.get("value"), (int, float)):
                     values[evaluator.evaluator_id].append(entry["value"])
+                    scored.add(evaluator.evaluator_id)
+        # A scenario every evaluator did not score cannot hide behind the
+        # mean of the scenarios that were.
+        problems += [f"{scenario.scenario_id}: {evaluator}: no score" for evaluator in limits if evaluator not in scored]
     means = {evaluator: (sum(v) / len(v) if v else None) for evaluator, v in values.items()}
     return means, problems
 
@@ -144,7 +164,7 @@ def main():
     result = OnDemandEvaluationDatasetRunner(region=region).run(
         agent_invoker=invoker(env["INVOKE_URL"], env["TOKEN"]),
         dataset=dataset,
-        span_collector=CloudWatchAgentSpanCollector(log_group_name=env["RUNTIME_LOGS"], region=region),
+        span_collector=RuntimeSpans(log_group_name=env["RUNTIME_LOGS"], region=region),
         config=EvaluationRunConfig(
             evaluator_config=EvaluatorConfig(evaluator_ids=list(limits)),
             evaluation_delay_seconds=INGESTION_SECONDS,

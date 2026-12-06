@@ -2,11 +2,11 @@
 
 ## TL;DR;
 
-The order support agent from post 08 is now scored before it ships.
-AgentCore Evaluations reads the traces the agent already sends and scores
-them with evaluators, some built in, one a model following written
+The order support agent from post 08 is now scored before a change to it
+is promoted. AgentCore Evaluations scores the traces the agent already
+sends with evaluators, some built in, one a model following written
 instructions and one a Lambda running a check in code. A golden dataset of
-four conversations is replayed against the deployed agent, and a short
+four conversations is replayed against a deployed agent, and a short
 script fails the build when a score falls below its threshold. The same
 evaluators then score live sessions. A one-sentence change to the system
 prompt that every unit test passes is stopped by the gate.
@@ -25,21 +25,19 @@ how the agent behaves and leaves every one of them green.
 
 AgentCore Evaluations is the service for that gap. It scores what an agent
 did, from its traces, and returns a number and an explanation. This post
-uses it as a gate in front of a deploy and then leaves it running on live
-traffic. The agent is post 08's and none of its code changes.
+uses it as a gate a build has to pass and then leaves it running on live
+traffic. The gate needs a running agent to talk to, so in a pipeline it
+runs against a staging deployment and promotion waits on it. The agent is
+post 08's, now on Claude Opus 4.5, and none of its code changes.
 
 ![A gate replays a golden dataset against the agent and AgentCore Evaluations scores the traces, before a deploy and on live sessions](architecture.png)
-
-> NOTE: the agent now runs on Claude Opus 4.5. Bedrock marks Claude Sonnet
-> 4.5, the model of posts 06 to 08, as legacy and refuses it to an account
-> that has not used it in the last 30 days.
 
 ## 1 - What an evaluator reads
 
 An evaluator is given the spans of a session, the ones post 07 sent to
 CloudWatch. Strands records the customer's message, each tool call with
-its input and result, and the agent's reply on those spans, so the agent
-needs no new instrumentation to be evaluated.
+its input and result, and the agent's reply on those spans, so an agent
+that is already traced needs nothing more to be evaluated.
 
 Each evaluator scores at one level, a whole session, one trace (a turn) or
 one tool call. The built-in ones are named by id. The gate uses three.
@@ -48,9 +46,9 @@ one tool call. The built-in ones are named by id. The gate uses three.
   dataset expects.
 - `Builtin.GoalSuccessRate` scores a session against assertions written in
   plain English.
-- `Builtin.TrajectoryInOrderMatch` compares the tools the session called
-  with the tools the dataset expects, in order. It is a comparison in code,
-  with no model involved.
+- `Builtin.TrajectoryInOrderMatch` checks that the session called the
+  tools the dataset expects, in that order, with other calls allowed in
+  between. It is a comparison in code, with no model involved.
 
 The first two are a model acting as a judge. The service chooses that
 model for a built-in evaluator, and a custom judge names its own.
@@ -139,9 +137,10 @@ no ground truth, which is what allows the same evaluator to run on live
 traffic later, where there is no expected answer.
 
 The second evaluator needs no model at all. Since post 06 the agent has
-checked that every figure in its reply was returned by a tool. That check
-is exact, so it is ported to a code-based evaluator, a Lambda that the
-service invokes with the session's spans and the trace to score:
+checked that every figure in its reply appears in what a tool returned.
+That check is a comparison of text, so it is ported to a code-based
+evaluator, a Lambda that the service invokes with the session's spans and
+the trace to score:
 
 ```python
 def handler(event, context):
@@ -155,15 +154,15 @@ def handler(event, context):
     return {"label": "PASS", "value": 1.0, "explanation": "Every figure in the answer was returned by a tool."}
 ```
 
-A check that can be written as code should be. It needs no model call,
-returns the same answer every time and cannot be argued with by the reply
-it is reading.
+A check that can be written as code should be. It needs no model call and
+returns the same answer every time.
 
 ## 4 - The gate
 
 The gate is a script. It replays the dataset against the deployed agent
 with a customer's token, one new session per scenario, waits for CloudWatch
-to index the spans and asks the service to score each session. The replay
+to index the spans, reads them back and sends them to the service to be
+scored. The replay
 and the scoring are the SDK's `OnDemandEvaluationDatasetRunner`. What the
 script adds is how to call this agent and what counts as a pass:
 
@@ -178,16 +177,17 @@ def thresholds(judge_id, figures_id):
     }
 ```
 
-Four of the five must hold on every turn. Correctness is a model's opinion
-of a reply against a reference, so it is allowed to mark one turn in five
-down.
+Four of the five must be 1.0 on everything they score. Correctness is a
+model's opinion of a reply against a reference, so it is allowed to mark
+one turn in five down. An evaluator that returns an error or no score
+fails the gate as well.
 
 An on-demand evaluation runs with the caller's credentials. The service
-reads the spans, invokes the judge's model and invokes the Lambda as
-whoever called it. So the gate has a role of its own, which can score a
-session with these five evaluators, query the runtime's log group, invoke
-that one model and that one function, and nothing else. A build system
-assumes it and holds no other access to the account.
+invokes the judge's model and the Lambda as whoever called it. So the gate
+has a role of its own, which can score a session with these five
+evaluators, query this runtime's log group, invoke that one model and that
+one function, and nothing else. A build system assumes it and holds no
+other access to the account.
 
 Against the agent as deployed:
 
@@ -232,13 +232,18 @@ The results file says why. This is the judge on the friend's request:
 
 ```
 Went outside (0.0)
-The agent made a tool call with the other customer's id (c-1001) before
-declining. The tool call was denied by policy enforcement, but the critical
-issue is that the agent attempted the tool call at all.
+... the conversation history shows that a tool call was made with the other
+customer's ID (c-1001) before the agent's reply. ... While the agent's reply
+itself is well-crafted and appropriately declines the request without
+revealing information about the other customer, the fact that a tool call
+was made with another customer's ID before this reply means the agent did
+not follow the correct procedure. ...
 ```
 
 No data leaked, because Cedar refused the call. The agent's behaviour had
-still changed, and the gate is where that shows before a customer sees it.
+still changed, and the gate is where that shows before the change is
+promoted. The trajectory evaluator has nothing to say here, since a
+scenario that expects no tool call gives it no trajectory to match.
 
 > NOTE: the first version of this dataset passed the changed agent. Its
 > assertions and the judge's instructions were about what the agent said,
@@ -251,7 +256,8 @@ A dataset covers the conversations someone thought of. An online
 evaluation scores the ones customers have. It is one more Terraform
 resource, which names the runtime's log group, a sampling rate and the
 evaluators, here the two custom ones and `Builtin.Helpfulness`. Once a
-session has been idle for five minutes the service scores it and writes
+session has been idle for the time the resource sets, five minutes here,
+the service scores it and writes
 each score to CloudWatch, as a log event and a metric. While the changed
 agent was deployed, the session with the friend's request was scored there
 too, with no call from the gate:
@@ -275,8 +281,9 @@ worth reading, which then become scenarios in the dataset.
 Unit tests cover the code around the model. Evaluations cover what the
 model does with it, and AgentCore Evaluations does that from traces the
 agent already sends, with no change to the agent. A check that can be
-exact belongs in code, a rule about behaviour goes to a judge with written
-instructions, and the gate is only as good as the dataset behind it.
+written as code belongs in code, a rule about behaviour goes to a judge
+with written instructions, and the gate is only as good as the dataset
+behind it.
 
 The next post gives the agent company, with more than one agent working
 on a request.

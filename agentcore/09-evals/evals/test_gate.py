@@ -65,3 +65,11 @@ def test_a_trajectory_error_is_not_a_failure_where_the_dataset_expects_none():
     assert passed
     _, passed = gate.verdict(*gate.score(run(tracked, declined), limits), limits)
     assert not passed
+
+
+def test_a_scenario_an_evaluator_did_not_score_fails_the_gate():
+    full = scenario(scenario_id="full", **{"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]})
+    partial = scenario(scenario_id="partial", **{"Builtin.Correctness": [{"value": 1.0}], "figures": []})
+    lines, passed = gate.verdict(*gate.score(run(full, partial), LIMITS), LIMITS)
+    assert not passed
+    assert any("partial: figures: no score" in line for line in lines)
