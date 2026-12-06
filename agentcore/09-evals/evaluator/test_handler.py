@@ -33,7 +33,7 @@ def test_passes_when_the_code_printed_every_figure():
         ),
         None,
     )
-    assert result == {"label": "PASS", "value": 1.0, "explanation": "Every figure in the answer was returned by a tool."}
+    assert result == {"label": "PASS", "value": 1.0, "explanation": "Every figure checked in the answer appears in what a tool returned."}
 
 
 def test_fails_and_names_a_figure_no_tool_returned():

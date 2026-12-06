@@ -14,11 +14,11 @@
 locals {
   # A custom evaluator an online evaluation uses is locked: the service
   # refuses any change to it, even with the online evaluation paused. So a
-  # change to the judge is a new judge. Edit it, raise the version, and
-  # Terraform makes the new one, moves the online evaluation to it and
-  # deletes the old.
+  # change to an evaluator is a new evaluator. Edit it, raise the version,
+  # and Terraform makes the new one, moves the online evaluation to it and
+  # deletes the old. The Lambda's code is not locked.
   judge_name   = "demos_agentcore_09_own_orders_only_v2"
-  figures_name = "demos_agentcore_09_figures_from_tools"
+  figures_name = "demos_agentcore_09_figures_from_tools_v2"
   online_name  = "demos_agentcore_09_live"
 
   judge_profile_arn = data.aws_bedrock_inference_profile.judge.inference_profile_arn
@@ -175,11 +175,8 @@ resource "aws_lambda_function" "figures" {
 
 resource "aws_bedrockagentcore_evaluator" "figures" {
   evaluator_name = local.figures_name
-  # Orders listed earlier in the session count as well as this turn's
-  # tools. The evaluator is locked, so the wording waits for its next
-  # version.
-  description = "Checks that every figure in an answer was returned by a tool in the same turn"
-  level       = "TRACE"
+  description    = "Checks that each figure in a reply appears in what a tool returned, this turn's code or the session's order lists"
+  level          = "TRACE"
 
   evaluator_config {
     code_based {
@@ -193,6 +190,10 @@ resource "aws_bedrockagentcore_evaluator" "figures" {
   tags = {
     Project = "demos"
     Demo    = local.demo_slug
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 

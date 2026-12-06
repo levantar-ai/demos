@@ -29,6 +29,8 @@ import os
 import pathlib
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import boto3
 from bedrock_agentcore.evaluation import (
@@ -98,33 +100,46 @@ class RuntimeSpans(CloudWatchAgentSpanCollector):
         return sorted(spans, key=lambda span: span.get("endTimeUnixNano", 0))
 
 
-def score(result, limits, untracked=frozenset()):
+def expected_scores(scenarios, limits, per_turn):
+    """How many scores each evaluator owes each scenario: one a turn for the
+    evaluators in `per_turn`, one a session for the rest. A trajectory
+    evaluator needs an expected trajectory, so a scenario without one is not
+    put to it."""
+    return {
+        s.scenario_id: {
+            evaluator: len(s.turns) if evaluator in per_turn else 1
+            for evaluator in limits
+            if s.expected_trajectory or not evaluator.startswith("Builtin.Trajectory")
+        }
+        for s in scenarios
+    }
+
+
+def score(scenario_results, limits, expected):
     """Mean score per evaluator, and every reason the run cannot be trusted:
-    a scenario that did not complete, an evaluator that returned an error or
-    no score at all. `untracked` names the scenarios the dataset gives no
-    expected trajectory for; the trajectory evaluator refuses those, and
-    that is not a failure."""
+    a scenario that did not complete, an evaluator that returned an error,
+    or fewer or more scores than the scenario is owed."""
     values = {evaluator: [] for evaluator in limits}
     problems = []
-    for scenario in result.scenario_results:
+    for scenario in scenario_results:
         if scenario.status != "COMPLETED":
             problems.append(f"{scenario.scenario_id}: {(scenario.error or scenario.status)[:PROBLEM_CHARS]}")
             continue
-        scored = set()
+        owed = expected[scenario.scenario_id]
+        returned = dict.fromkeys(owed, 0)
         for evaluator in scenario.evaluator_results:
-            if evaluator.evaluator_id.startswith("Builtin.Trajectory") and scenario.scenario_id in untracked:
-                scored.add(evaluator.evaluator_id)
-                continue
             for entry in evaluator.results:
-                if "errorCode" in entry:
-                    problems.append(f"{scenario.scenario_id}: {evaluator.evaluator_id}: {entry['errorCode']}")
-                    scored.add(evaluator.evaluator_id)
-                elif isinstance(entry.get("value"), (int, float)):
+                if isinstance(entry.get("value"), (int, float)) and "errorCode" not in entry:
                     values[evaluator.evaluator_id].append(entry["value"])
-                    scored.add(evaluator.evaluator_id)
-        # A scenario every evaluator did not score cannot hide behind the
-        # mean of the scenarios that were.
-        problems += [f"{scenario.scenario_id}: {evaluator}: no score" for evaluator in limits if evaluator not in scored]
+                    returned[evaluator.evaluator_id] = returned.get(evaluator.evaluator_id, 0) + 1
+                else:
+                    error = entry.get("errorCode", "no value")
+                    problems.append(f"{scenario.scenario_id}: {evaluator.evaluator_id}: {error}")
+        problems += [
+            f"{scenario.scenario_id}: {evaluator}: {returned[evaluator]} of {count} scores"
+            for evaluator, count in owed.items()
+            if returned[evaluator] != count
+        ]
     means = {evaluator: (sum(v) / len(v) if v else None) for evaluator, v in values.items()}
     return means, problems
 
@@ -137,7 +152,7 @@ def verdict(means, problems, limits):
         ok = mean is not None and mean >= limit
         passed = passed and ok
         shown = "no score" if mean is None else f"{mean:.2f}"
-        lines.append(f"  {'pass' if ok else 'FAIL'}  {evaluator:<50} {shown:>8}  (needs {limit:.2f})")
+        lines.append(f"  {'pass' if ok else 'FAIL'}  {evaluator:<54} {shown:>8}  (needs {limit:.2f})")
     lines += [f"  FAIL  {problem}" for problem in problems]
     return lines, passed
 
@@ -160,21 +175,37 @@ def main():
     )
 
     dataset = FileDatasetProvider(str(DATASET)).get_dataset()
-    print(f"replaying {len(dataset.scenarios)} scenarios, then waiting {INGESTION_SECONDS}s for their spans")
-    result = OnDemandEvaluationDatasetRunner(region=region).run(
-        agent_invoker=invoker(env["INVOKE_URL"], env["TOKEN"]),
-        dataset=dataset,
-        span_collector=RuntimeSpans(log_group_name=env["RUNTIME_LOGS"], region=region),
-        config=EvaluationRunConfig(
-            evaluator_config=EvaluatorConfig(evaluator_ids=list(limits)),
-            evaluation_delay_seconds=INGESTION_SECONDS,
-        ),
+    expected = expected_scores(
+        dataset.scenarios, limits, per_turn={"Builtin.Correctness", env["JUDGE_ID"], env["FIGURES_ID"]}
     )
+    # The runner takes one list of evaluators for a whole dataset, so the
+    # scenarios are grouped by the evaluators they are put to and the groups
+    # run side by side.
+    groups = {}
+    for scenario in dataset.scenarios:
+        groups.setdefault(tuple(expected[scenario.scenario_id]), []).append(scenario)
+    runs = [
+        partial(
+            OnDemandEvaluationDatasetRunner(region=region).run,
+            agent_invoker=invoker(env["INVOKE_URL"], env["TOKEN"]),
+            dataset=dataset.model_copy(update={"scenarios": scenarios}),
+            span_collector=RuntimeSpans(log_group_name=env["RUNTIME_LOGS"], region=region),
+            config=EvaluationRunConfig(
+                evaluator_config=EvaluatorConfig(evaluator_ids=list(evaluators)),
+                evaluation_delay_seconds=INGESTION_SECONDS,
+            ),
+        )
+        for evaluators, scenarios in groups.items()
+    ]
+    print(f"replaying {len(dataset.scenarios)} scenarios, then waiting {INGESTION_SECONDS}s for their spans")
+    with ThreadPoolExecutor(len(runs)) as pool:
+        parts = list(pool.map(lambda run: run().scenario_results, runs))
+    results = [scenario for part in parts for scenario in part]
     if len(sys.argv) > 1:
-        pathlib.Path(sys.argv[1]).write_text(result.model_dump_json(indent=2))
+        saved = {"scenario_results": [scenario.model_dump(mode="json") for scenario in results]}
+        pathlib.Path(sys.argv[1]).write_text(json.dumps(saved, indent=2))
 
-    untracked = {s.scenario_id for s in dataset.scenarios if not getattr(s, "expected_trajectory", None)}
-    lines, passed = verdict(*score(result, limits, untracked), limits)
+    lines, passed = verdict(*score(results, limits, expected), limits)
     print("\n".join(lines))
     print("gate passed" if passed else "gate failed")
     return 0 if passed else 1

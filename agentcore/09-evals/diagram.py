@@ -48,7 +48,7 @@ with Diagram(
     node_attr=node_attr,
     edge_attr=edge_attr,
 ):
-    gate = Python("the gate\nreplays the golden dataset", height=_h(2))
+    gate = Python("the gate\nreplays the dataset", height=_h(2))
     agent = Bedrock("the order agent\non AgentCore Runtime", height=_h(2))
     traces = Cloudwatch("CloudWatch\nthe spans of each session", height=_h(2))
 

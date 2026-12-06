@@ -1,134 +1,98 @@
 # defects pass, gpt-5.6-sol
 
-### 1. Major — The gate can pass when an evaluator is missing from some scenarios
+### 1. Major — The gate still permits missing scores for individual turns
 
 **File:** `agentcore/09-evals/evals/gate.py`
 
-> `values = {evaluator: [] for evaluator in limits}`  
+> `scored = set()`  
 > `...`  
 > `values[evaluator.evaluator_id].append(entry["value"])`  
+> `scored.add(evaluator.evaluator_id)`  
 > `...`  
-> `sum(v) / len(v) if v else None`
+> `if evaluator not in scored`
 
-The gate only requires each evaluator to produce at least one score somewhere in the run. If an evaluator is absent or returns an empty result for one scenario but scores `1.0` on the others, its mean remains `1.0` and the gate passes. This contradicts the claim that the strict evaluators must hold for every applicable turn/session.
+The fix detects an evaluator missing from an entire scenario, but not a partial result within a multi-turn scenario. The dataset has five traces across four scenarios. For TRACE-level evaluators such as Correctness, the custom judge and the figures evaluator, one numeric result in the two-turn scenario marks that evaluator as `scored`, even if the second trace produced no result. The passing result can therefore hide a missing turn.
 
-**Fix:** Validate the expected evaluator set and expected result count for every scenario before calculating means. Treat a missing evaluator or empty result as a failure, except for the explicitly documented trajectory exemption.
-
----
-
-### 2. Major — This is a post-deployment test, not a gate “in front of a deploy”
+This contradicts the post’s claim:
 
 **File:** `agentcore/09-evals/POST.md`
 
-> “This post uses it as a gate in front of a deploy”  
-> “The image is built and deployed, and the gate runs again”  
-> “the gate is where that shows before a customer sees it”
+> “An evaluator that returns an error or no score fails the gate as well.”
 
-`gate.py` invokes the already deployed runtime, and the documented workflow deploys the changed image before running the gate. If that runtime is customer-facing, customers can use the changed agent during the three-minute ingestion wait and evaluation period. The online-evaluation example also confirms the changed agent was live.
-
-**Fix:** Describe this as a post-deployment/pre-promotion gate, or deploy to an isolated staging runtime/qualifier, run the gate there, and promote traffic only after it passes.
+**Fix:** Validate expected result targets, not just evaluator IDs. Require one result for every trace for TRACE-level evaluators and one result per scenario for SESSION-level evaluators. Prefer matching returned trace IDs to the scenario’s expected trace IDs so duplicates cannot satisfy the count. Keep only the documented no-trajectory exemption.
 
 ---
 
-### 3. Major — The figures evaluator is not an exact provenance check
+### 2. Major — The figures evaluator still does not implement the stated “every figure was returned by a tool” check
 
-**Files:** `agentcore/09-evals/POST.md`, `agentcore/09-evals/evaluator/handler.py`, `agentcore/09-evals/evaluator/test_handler.py`
+**Files:** `agentcore/09-evals/POST.md`, `agentcore/09-evals/evaluator/handler.py`
 
-> “That check is exact”  
-> “Every figure in the answer was returned by a tool.”  
-> `return {f for f in figures_in(text) if "." in f or len(f) >= READ_FIGURE_DIGITS}`
+> “the agent has checked that every figure in its reply appears in what a tool returned”
 
-The evaluator performs lexical matching, not provenance checking. It intentionally ignores short whole numbers from order results. The tests demonstrate that an answer saying an order had `2` items fails even though `2` was returned by the tool:
+> `return {"label": "PASS", "value": 1.0, "explanation": "Every figure in the answer was returned by a tool."}`
+
+The implementation deliberately does something narrower and can produce both kinds of error:
+
+- It accepts the trace year without any tool returning it:
+  > `support.add(str(datetime.fromtimestamp(...).year))`
+- It excludes identifiers and several date forms from checking.
+- It accepts only decimals or whole numbers with at least three digits from order rows:
+  > `return {f for f in figures_in(text) if "." in f or len(f) >= READ_FIGURE_DIGITS}`
+
+The tests demonstrate the contradiction:
+
+**File:** `agentcore/09-evals/evaluator/test_handler.py`
 
 > `assert h.unsupported(spans + [answer("Order 1059 had 2 items.")], TRACE) == ["2"]`
 
-It can also falsely accept a claim when the same decimal or three-digit number appeared elsewhere in a tool result with a different meaning. It does not establish that the figure in the answer was derived from, or semantically corresponds to, the cited tool output.
+Here `2` was returned by the order tool, but the evaluator fails it.
 
-**Fix:** Present it as a lexical heuristic with known false positives and false negatives. For an exact check, emit structured facts/provenance from the calculation tool and require the response to reference those typed facts rather than comparing number strings.
+> `assert h.unsupported([answer("Nothing yet in 2026.")], TRACE) == []`
+
+Here `2026` was not returned by any tool, but the evaluator passes it.
+
+The Terraform metadata is also knowingly inaccurate:
+
+**File:** `agentcore/09-evals/terraform/evaluations.tf`
+
+> `description = "Checks that every figure in an answer was returned by a tool in the same turn"`
+
+Order-row values from earlier traces in the session are accepted.
+
+**Fix:** Either implement structured provenance from `run_python` and order tools, or consistently describe this as a lexical heuristic for unsupported calculated-number strings. Update the evaluator label, explanation, post, README and Terraform description to document the year/date/identifier exemptions, short-integer false negatives, and reuse of order results from earlier turns. Because the evaluator is locked by online evaluation, create a versioned replacement and move the online configuration to it.
 
 ---
 
-### 4. Major — The gate role can query account-wide trace contents
-
-**Files:** `agentcore/09-evals/terraform/evaluations.tf`, `agentcore/09-evals/POST.md`
-
-> `"arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:aws/spans:*"`  
-> “query the runtime's log group ... and nothing else”
-
-`aws/spans` is the account/Region-wide Transaction Search span log group, not a log group dedicated to this runtime. Anyone able to assume the gate role can run arbitrary Logs Insights queries over spans from unrelated workloads in that account, potentially including prompts, tool results, and customer data. CloudWatch Logs provides no row-level IAM restriction by runtime or service name.
-
-**Fix:** Remove access to `aws/spans` if the runtime log group contains all spans required by the runner. Otherwise run the demo in a dedicated account, or treat the role as an account-wide observability-data reader and do not give it to a general build system. The post and README must not describe it as limited to this agent’s session data.
-
----
-
-### 5. Major — A customer bearer token is placed in Cognito `ClientMetadata`
+### 3. Major — The raw customer bearer token is still passed through Cognito `ClientMetadata`
 
 **File:** `agentcore/09-evals/exchange/handler.py`
 
 > `ClientMetadata={"subject_token": subject_token, "grant": TOKEN_EXCHANGE_GRANT}`
 
-The code passes the raw customer access token through Cognito `ClientMetadata`. AWS explicitly advises against putting sensitive information there because Cognito does not encrypt, validate, or protect that field as secret material. The source comment acknowledges this as a “DEMO COMPROMISE,” but it remains a credential-handling issue in deployable code.
+The source itself acknowledges the issue:
 
-**Fix:** Store the verified token or claims in a short-lived encrypted record and pass a single-use opaque handle through `ClientMetadata`. Consume and delete that record in the pre-token trigger. At minimum, make this security limitation prominent in the deployment documentation rather than only in a source comment.
+> “Cognito's API reference says not to send sensitive information in ClientMetadata (it is not stored, validated or encrypted by Cognito), and a bearer token is sensitive.”
 
----
+This deployable stack nevertheless sends the customer’s access token through that field. The fact that the component is labelled “TEACHING” does not remove the credential-handling risk, and the limitation is not prominently disclosed in the post or README.
 
-### 6. Major — Live evaluation results containing model explanations have indefinite unmanaged retention
-
-**Files:** `agentcore/09-evals/README.md`, `agentcore/09-evals/terraform/evaluations.tf`
-
-> “The service creates its results log group ... which Terraform does not own”  
-> “The online evaluation's results log group is the service's and outlives the destroy.”
-
-Evaluator explanations are model-generated from customer prompts, replies, and tool traces. A judge can quote those values, especially when processing adversarial customer input. The service-created results group has no configured retention period and is not associated with the demo’s customer-managed KMS key, despite the stack otherwise treating these traces as customer data.
-
-**Fix:** Add post-creation automation to set a short retention period and associate an appropriate KMS key where supported, and ensure teardown deletes the group automatically. Constrain evaluator explanations so they do not repeat trace contents.
+**Fix:** Implement the mitigation already described in the source: place verified claims in a short-lived encrypted store under a random, single-use handle; pass only that handle in `ClientMetadata`; have the pre-token trigger atomically consume and delete it. Continue validating the challenge answer independently. At minimum, do not present this exchange component as suitable beyond a synthetic demo until that is implemented.
 
 ---
 
-### 7. Minor — The claim that four evaluators hold “on every turn” is false
+### 4. Major — The default runtime model is also Legacy, and the lifecycle rule is stated incorrectly
 
-**Files:** `agentcore/09-evals/POST.md`, `agentcore/09-evals/evals/gate.py`, `agentcore/09-evals/README.md`
+**Files:** `agentcore/09-evals/README.md`, `agentcore/09-evals/terraform/variables.tf`
 
-> “Four of the five must hold on every turn.”
+> “Bedrock now marks Claude Sonnet 4.5 ... as legacy and refuses it to an account that has not used it in the last 30 days”
 
-`Builtin.GoalSuccessRate` is session-level, not turn-level. In addition, the gate explicitly skips `Builtin.TrajectoryInOrderMatch` for scenarios without an expected trajectory:
+> `default = "us.anthropic.claude-opus-4-5-20251101-v1:0"`
 
-> `if evaluator.evaluator_id.startswith("Builtin.Trajectory") and scenario.scenario_id in untracked: continue`
+AWS’s published Legacy-model policy uses a 15-day recent-use criterion and describes access as potentially being removed; the observed 30-day provider error in `artifacts/README.md` does not establish a universal AWS rule. More importantly, Claude Opus 4.5 is itself now Legacy. A new or inactive account can therefore encounter the same failure with the current default.
 
-That is why an unexpected cross-customer tool attempt can coexist with the reported trajectory score of `1.00`.
+The validation also prevents choosing an active successor outside the Claude 4.5 naming pattern:
 
-**Fix:** State that the gate requires a mean of `1.0` for every applicable score, with trajectory omitted for scenarios lacking an expected trajectory. Explicitly disclose that the declined-request scenario is not checked by the trajectory evaluator.
+> `claude-(sonnet|haiku|opus)-4-5-...`
 
----
-
-### 8. Minor — The code evaluator’s Terraform description incorrectly says “same turn”
-
-**Files:** `agentcore/09-evals/terraform/evaluations.tf`, `agentcore/09-evals/evaluator/handler.py`
-
-> `description = "Checks that every figure in an answer was returned by a tool in the same turn"`
-
-The handler restricts `run_python` evidence to the target trace, but accepts successful `list_orders` results from any trace in the session:
-
-> `elif tool == LIST_ORDERS:`  
-> `    support |= read_figures(text)`
-
-That is deliberate support for reusing order data from earlier turns, but it contradicts the resource description.
-
-**Fix:** Change the description to say that calculation output must come from the target turn while order-row values may come from earlier turns in the same session, or restrict order evidence with `and in_trace`.
-
----
-
-### 9. Major — The supplied material does not contain the artifact used to substantiate the reported runs
-
-**Files:** `agentcore/09-evals/POST.md`, `agentcore/09-evals/README.md`
-
-> “The agent's 136 unit tests pass”  
-> “Against the agent as deployed:”  
-> “`artifacts/README.md` has the run this post used”
-
-No `agentcore/09-evals/artifacts/README.md` is present in the supplied material. Consequently, the reported test count, evaluator outputs, deployed failure, model versions, and live online-evaluation scores cannot be checked against the claimed evidence.
-
-**Fix:** Include the artifact with dated command output, dependency/provider versions, test results, deployment identifiers with sensitive values redacted, and the raw evaluation result JSON supporting both runs.
+**Fix:** Select an currently Active Bedrock inference profile for both runtime and judge defaults. Relax validation so supported active successor models can be supplied, and describe the lifecycle behavior using AWS’s current documented wording rather than generalizing the one captured provider error.
 
 not ready

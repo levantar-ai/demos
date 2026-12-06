@@ -2,7 +2,9 @@
 
 AgentCore Evaluations invokes this Lambda with a session's spans and the
 trace to score. It answers one question about that turn with no model
-involved: is every figure in the agent's answer one a tool returned?
+involved: does every figure in the agent's answer appear in what a tool
+returned? It compares text. It does not show that a figure means in the
+answer what it meant in the tool's output.
 
 It is the check the agent has run on itself since post 06
 (agent/model.py, unsupported_figures), applied from outside to what the
@@ -109,4 +111,4 @@ def handler(event, context):
     if missing:
         named = ", ".join(missing[:NAMED]) + (f" and {len(missing) - NAMED} more" if len(missing) > NAMED else "")
         return {"label": "FAIL", "value": 0.0, "explanation": f"Figures in the answer that no tool returned: {named}"}
-    return {"label": "PASS", "value": 1.0, "explanation": "Every figure in the answer was returned by a tool."}
+    return {"label": "PASS", "value": 1.0, "explanation": "Every figure checked in the answer appears in what a tool returned."}

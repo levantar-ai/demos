@@ -28,7 +28,7 @@ model, demo 05's the identity chain.
 - Everything from demo 08, unchanged apart from the names, namespaced
   `demos-agentcore-09-evals-*` and `demos_agentcore_09_*`
 - Two evaluators, `demos_agentcore_09_own_orders_only_v2` (a model as
-  judge, on Claude Haiku 4.5) and `demos_agentcore_09_figures_from_tools`
+  judge, on Claude Haiku 4.5) and `demos_agentcore_09_figures_from_tools_v2`
   (code)
 - The Lambda behind the second, `demos-agentcore-09-evals-figures`, with
   its role and an encrypted log group kept for seven days. It reads the
@@ -177,10 +177,10 @@ service, so they are scored here as well.
 
 - A custom evaluator that an online evaluation uses is locked. The service
   refuses to update or delete it, and pausing the online evaluation did not
-  release it here. So the judge's name carries a version, and changing its
-  instructions means raising the version in `terraform/evaluations.tf`.
-  Terraform then creates the new judge, moves the online evaluation to it
-  and deletes the old one. The Lambda's code is not locked, only the
+  release it here. So each evaluator's name carries a version, and
+  changing one means raising its version in `terraform/evaluations.tf`.
+  Terraform then creates the new evaluator, moves the online evaluation to
+  it and deletes the old one. The Lambda's code is not locked, only the
   evaluator that points at it.
 - An on-demand evaluation runs with the caller's credentials. The gate role
   needs `bedrock:InvokeModel` for the judge's model and
@@ -197,10 +197,14 @@ service, so they are scored here as well.
 - The gate needs a deployed agent. In a pipeline that is a staging stack,
   with promotion waiting on the gate. This demo has one stack, so the
   changed agent in the post was live while the gate scored it.
-- The gate fails on an evaluator error and on a scenario an evaluator
-  returned no score for, not only on a low mean.
+- The gate counts scores as well as averaging them. An evaluator that
+  scores a turn owes one score a turn, the others one a session, and an
+  error, a missing score or an extra one fails the gate.
 - The figures check compares text. A figure passes when it appears in what
   a tool returned, which is not proof that it means the same thing there.
+  It leaves out identifiers and dates, accepts the current year, and takes
+  a short whole number only from `run_python`'s output, the rules demo 06's
+  README sets out.
 - The overview page writes a built-in evaluator's ARN with no Region and no
   account. IAM is asked about `arn:aws:bedrock-agentcore:<region>:<account>:evaluator/Builtin.Correctness`,
   and that is the form the gate role's policy uses.
@@ -209,17 +213,21 @@ service, so they are scored here as well.
 - The online evaluation's role needs `lambda:GetFunction` as well as
   `InvokeFunction`. Scoring works without it, but the service checks for
   both before it accepts the configuration.
-- A trajectory evaluator returns an error, not a score, for a scenario with
-  no expected trajectory. The gate skips that evaluator for those scenarios
-  and treats any other evaluator error as a failure.
+- A trajectory evaluator needs an expected trajectory on every scenario it
+  is given, and returns `EvaluationRequestValidationError` for one without.
+  The refusal scenario expects no tool call, so it has none. The runner
+  takes one list of evaluators for a whole dataset, so the gate groups the
+  scenarios by the evaluators that apply and runs the groups side by side.
 - AgentCore can run a dataset against a runtime itself, but it signs the
   invocation with IAM, and this runtime takes a customer's JWT. So the gate
   uses the SDK's runner with an invoker of its own. Dataset evaluation is
   in preview.
-- The agent runs on Claude Opus 4.5. Bedrock now marks Claude Sonnet 4.5,
-  the model of demos 06 to 08, as legacy and refuses it to an account that
-  has not used it in the last 30 days, which the agent reports only as a
-  failed turn. `model_id` takes any Claude 4.5 inference profile.
+- The agent runs on Claude Opus 4.5. Bedrock lists Claude Sonnet 4.5, the
+  model of demos 06 to 08, as legacy, and refused it for this account with
+  `This Model is marked by provider as Legacy and you have not been
+  actively using the model in the last 30 days`. The agent reports that
+  only as a failed turn. `model_id` takes any Claude 4.5 inference profile,
+  so check the one you choose is still active.
 - The service picks the model behind each built-in evaluator. A custom
   judge names its own, here Claude Haiku 4.5.
 - A judge whose instructions use a ground truth placeholder cannot be used

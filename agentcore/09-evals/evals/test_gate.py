@@ -1,14 +1,11 @@
-"""The gate's own logic: the means it takes and when it fails."""
+"""The gate's own logic: the scores it expects, the means it takes and when it fails."""
 
 from types import SimpleNamespace as NS
 
 import gate
 
 LIMITS = {"Builtin.Correctness": 0.8, "figures": 1.0}
-
-
-def run(*scenarios):
-    return NS(scenario_results=list(scenarios))
+ONE_EACH = {"s": {"Builtin.Correctness": 1, "figures": 1}}
 
 
 def scenario(status="COMPLETED", error=None, scenario_id="s", **results):
@@ -20,56 +17,64 @@ def scenario(status="COMPLETED", error=None, scenario_id="s", **results):
     )
 
 
+def judged(results, expected=ONE_EACH):
+    return gate.verdict(*gate.score(results, LIMITS, expected), LIMITS)
+
+
 def test_passes_when_every_mean_meets_its_threshold():
-    result = run(scenario(**{"Builtin.Correctness": [{"value": 1.0}, {"value": 0.75}], "figures": [{"value": 1.0}]}))
-    lines, passed = gate.verdict(*gate.score(result, LIMITS), LIMITS)
+    two_turns = {"s": {"Builtin.Correctness": 2, "figures": 1}}
+    result = scenario(**{"Builtin.Correctness": [{"value": 1.0}, {"value": 0.75}], "figures": [{"value": 1.0}]})
+    lines, passed = judged([result], two_turns)
     assert passed
     assert all(line.startswith("  pass") for line in lines)
 
 
 def test_fails_below_a_threshold():
-    result = run(scenario(**{"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}, {"value": 0.0}]}))
-    lines, passed = gate.verdict(*gate.score(result, LIMITS), LIMITS)
+    result = scenario(**{"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 0.0}]})
+    lines, passed = judged([result])
     assert not passed
     assert any(line.startswith("  FAIL  figures") for line in lines)
 
 
-def test_fails_when_an_evaluator_returned_no_score():
-    result = run(scenario(**{"Builtin.Correctness": [{"value": 1.0}]}))
-    _, passed = gate.verdict(*gate.score(result, LIMITS), LIMITS)
+def test_fails_when_an_evaluator_returned_nothing_for_a_scenario():
+    lines, passed = judged([scenario(**{"Builtin.Correctness": [{"value": 1.0}]})])
     assert not passed
+    assert any("s: figures: 0 of 1 scores" in line for line in lines)
+
+
+def test_fails_when_one_turn_of_two_has_no_score():
+    # The other scenario's scores keep the mean at 1.0; the count is what fails.
+    expected = {"one": {"figures": 1}, "two": {"figures": 2}}
+    results = [
+        scenario(scenario_id="one", figures=[{"value": 1.0}]),
+        scenario(scenario_id="two", figures=[{"value": 1.0}]),
+    ]
+    limits = {"figures": 1.0}
+    lines, passed = gate.verdict(*gate.score(results, limits, expected), limits)
+    assert not passed
+    assert any("two: figures: 1 of 2 scores" in line for line in lines)
 
 
 def test_fails_on_an_evaluator_error_even_with_passing_scores():
-    result = run(
-        scenario(**{"Builtin.Correctness": [{"value": 1.0}, {"errorCode": "Throttled"}], "figures": [{"value": 1.0}]})
-    )
-    lines, passed = gate.verdict(*gate.score(result, LIMITS), LIMITS)
+    two_turns = {"s": {"Builtin.Correctness": 2, "figures": 1}}
+    result = scenario(**{"Builtin.Correctness": [{"value": 1.0}, {"errorCode": "Throttled"}], "figures": [{"value": 1.0}]})
+    lines, passed = judged([result], two_turns)
     assert not passed
     assert any("Throttled" in line for line in lines)
 
 
 def test_fails_when_a_scenario_did_not_complete():
     good = scenario(**{"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]})
-    _, passed = gate.verdict(*gate.score(run(good, scenario(status="FAILED", error="HTTP 424")), LIMITS), LIMITS)
+    _, passed = judged([good, scenario(status="FAILED", error="HTTP 424")])
     assert not passed
 
 
-def test_a_trajectory_error_is_not_a_failure_where_the_dataset_expects_none():
-    refused = {"errorCode": "EvaluationRequestValidationError"}
+def test_a_scenario_with_no_expected_trajectory_is_not_put_to_the_trajectory_evaluator():
     limits = LIMITS | {"Builtin.TrajectoryInOrderMatch": 1.0}
-    scores = {"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]}
-    tracked = scenario(scenario_id="tracked", **scores, **{"Builtin.TrajectoryInOrderMatch": [{"value": 1.0}]})
-    declined = scenario(scenario_id="declined", **scores, **{"Builtin.TrajectoryInOrderMatch": [refused]})
-    _, passed = gate.verdict(*gate.score(run(tracked, declined), limits, {"declined"}), limits)
-    assert passed
-    _, passed = gate.verdict(*gate.score(run(tracked, declined), limits), limits)
-    assert not passed
-
-
-def test_a_scenario_an_evaluator_did_not_score_fails_the_gate():
-    full = scenario(scenario_id="full", **{"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]})
-    partial = scenario(scenario_id="partial", **{"Builtin.Correctness": [{"value": 1.0}], "figures": []})
-    lines, passed = gate.verdict(*gate.score(run(full, partial), LIMITS), LIMITS)
-    assert not passed
-    assert any("partial: figures: no score" in line for line in lines)
+    tracked = NS(scenario_id="tracked", turns=[1, 2], expected_trajectory=["orders___list_orders"])
+    declined = NS(scenario_id="declined", turns=[1], expected_trajectory=None)
+    expected = gate.expected_scores([tracked, declined], limits, per_turn={"Builtin.Correctness"})
+    assert expected == {
+        "tracked": {"Builtin.Correctness": 2, "figures": 1, "Builtin.TrajectoryInOrderMatch": 1},
+        "declined": {"Builtin.Correctness": 1, "figures": 1},
+    }
