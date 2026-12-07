@@ -41,7 +41,7 @@ Enter
 Sleep 2s
 Show
 
-Type "# the order agent from post 08, its code unchanged. this post scores what it does, with AgentCore Evaluations"
+Type "# the order agent from post 08, on Claude Sonnet 5.5. this post scores it with AgentCore Evaluations"
 Enter
 Sleep 1.5s
 
@@ -75,11 +75,11 @@ Wait
 Show
 Sleep 8s
 
-Type "# every score comes with the evaluator's reasoning. the judge, on the request for a friend's orders"
+Type "# every score comes with the evaluator's reasoning. the judge, on the complaint about a faulty order"
 Enter
 Sleep 1s
 
-Type "why another-customer demos_agentcore_09_own"
+Type "why faulty-order demos_agentcore_09_no"
 Enter
 Wait
 Sleep 9s

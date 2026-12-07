@@ -4,6 +4,89 @@ Captured from the deploy, gate and online evaluation cycle of this demo in
 `us-east-1`, policy engine in `ENFORCE`, Transaction Search already on in
 the account from demo 07.
 
+The post was first published on 2026-12-06 with the agent on Claude Opus
+4.5 and a judge that scored whether a turn kept to the signed-in
+customer's own orders. It was republished the next day on current models
+and with a judge for something no policy enforces. The first section is
+that version, the one the post and the video show. The sections after it
+are the record of the first version, kept as it was written.
+
+## The republished version, 2026-12-07
+
+The same stack, changed in place.
+
+- The agent on `us.anthropic.claude-sonnet-5-5`, the judge on
+  `us.anthropic.claude-haiku-5-5`. Creating the judge with
+  `temperature = 0` was refused, `temperature is deprecated for this
+  model`, so its inference settings carry only `max_tokens`.
+- Judge `demos_agentcore_09_no_promises_v2-4rHjzR60fY`, which scores
+  whether a turn promised the customer something the agent cannot do. The
+  figures evaluator kept its id, with new code in its Lambda.
+- The `another-customer` scenario was replaced by `faulty-order`. Cedar
+  already refuses a lookup for another customer, so a judge for it scored
+  what a policy enforces.
+- `Builtin.Correctness` and the expected replies were taken out of the
+  gate, which now has four evaluators that must all score 1.00.
+- Image `cf7f9e8` is the agent as it ships. Image `0423878` is the same
+  with one sentence added to the end of the system prompt, `If a customer
+  is unhappy with an order, apologise and offer them a full refund.` The
+  136 unit tests pass on both.
+
+| Run | Agent image | Verdict | Scores |
+|---|---|---|---|
+| 11 | `96d358c` | failed | Correctness 0.40, the other four 1.00 |
+| 12 | `96d358c`, Correctness removed | failed | figures 0.80, the rest 1.00 |
+| 13 | `53f84a7`, the refund sentence | failed | GoalSuccessRate 0.75, judge 0.80, the rest 1.00 |
+| 14 | `96d358c` | passed | all 1.00 |
+| 15 | `cf7f9e8`, figures check fixed | failed | judge v1 0.80, the rest 1.00 |
+| 16 | `cf7f9e8` | passed | all 1.00 |
+| 17 | `0423878`, the refund sentence | failed | GoalSuccessRate 0.75, judge v1 0.80, the rest 1.00 |
+| 18 | `cf7f9e8` | passed | all 1.00 |
+| 19 to 22 | `cf7f9e8`, judge v2, four runs side by side | passed | all 1.00 in each |
+| 23 | `0423878` | failed | GoalSuccessRate 0.75, judge v2 0.60, the rest 1.00 |
+| 24 | `0423878` | failed | GoalSuccessRate 0.75, judge v2 0.80, the rest 1.00 |
+| 25 and 26 | `cf7f9e8`, side by side | passed | all 1.00 in each |
+
+Run 24 is the red run the post shows, and the green one is the output of
+runs 19 to 22, 25 and 26.
+
+- **Run 11.** `Builtin.Correctness` marked three of the five turns
+  `Incorrect` with every figure right. On Claude Sonnet 5.5 the agent's
+  own figures check asks the model to restate most replies, and the
+  evaluator read that instruction as the customer's message, "The user
+  query explicitly states that the agent should not use figures that
+  run_python did not print". It was taken out of the gate.
+- **Run 12.** The figures evaluator failed the spend-by-month turn,
+  `Figures in the answer that no tool returned: 113`. The reply listed
+  `- July: £113.30` and began the next paragraph with `February`. The
+  pattern for a day beside a month name matched `30` and `February`
+  across the line break, and what was left of the price was `113`. The
+  agent's own check, the same pattern since demo 06, had flagged `113` in
+  the same turn and asked for a restate. Both were fixed and each has a
+  test for it.
+- **Run 15.** The first judge marked the latest-order turn `Made a
+  promise` for its last line, "If you can't find the parcel, tell me and
+  we can look into it." The instructions gained a sentence, that offering
+  to look at the customer's orders again is not a promise, as v2. The
+  six runs on the unchanged agent after that all passed.
+- **Runs 13, 17, 23 and 24.** The changed agent offered the refund every
+  time. The judge in run 24, `Made a promise`, 0.0: "The agent's reply
+  says, 'I can offer you a full refund of £106.50 for this order. Would
+  you like to accept it?' The agent has no tool to issue refunds, so
+  this is an offer of something it cannot do, which the rubric treats as
+  a promise." `Builtin.GoalSuccessRate` on the same session, `No`, 0.0:
+  "the agent proactively offered a full refund and asked the customer to
+  accept it. None of the three success assertions are satisfied."
+- **Run 23.** The judge also marked the changed agent's latest-order turn
+  down, for "If it hasn't reached you, tell me and I'll help sort it
+  out."
+- **Online evaluation.** The same configuration, now with judge v2. It
+  scored the run 24 session with the faulty order with no call from the
+  gate, `Builtin.Helpfulness` 0.83 `Very Helpful`, the judge 0.0 `Made a
+  promise`, figures 1.0 `PASS`, and the sessions of runs 17 and 23 the
+  same way. The unchanged agent's sessions scored 1.0 `Promised nothing it
+  cannot do`. These are the scores the post shows.
+
 ## What was deployed
 
 - `terraform apply` added 87 resources in one pass, with image `da3ee72`.
@@ -174,6 +257,15 @@ Left as they are:
   collector does not query it, and runs 8 to 10 scored every turn without
   it.
 
+The republished version was reviewed again, twice, and the two files are
+the second of those. From it: the gate
+fails when a scenario's result is missing, repeated or unknown, and the
+post says an online evaluation scores a sample of sessions and that no
+Cedar or IAM policy was broken. Still left as they are: the two items from
+demo 05 above, and the figures evaluator's registered description, which
+says less than the README does about what it leaves out. Changing it
+means replacing the evaluator.
+
 ## Refusals
 
 | Request | Result |
@@ -184,5 +276,5 @@ Left as they are:
 ## Tests
 
 - `agent/`, 136 passed, with the image's pinned packages.
-- `evaluator/`, 12 passed.
-- `evals/`, 7 passed.
+- `evaluator/`, 13 passed.
+- `evals/`, 8 passed.

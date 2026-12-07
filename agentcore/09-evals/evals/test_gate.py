@@ -69,6 +69,17 @@ def test_fails_when_a_scenario_did_not_complete():
     assert not passed
 
 
+def test_fails_when_a_scenario_is_missing_repeated_or_unknown():
+    good = {"Builtin.Correctness": [{"value": 1.0}], "figures": [{"value": 1.0}]}
+    both = {"s": ONE_EACH["s"], "t": ONE_EACH["s"]}
+    lines, passed = judged([scenario(**good)], both)
+    assert not passed and any("t: 0 results" in line for line in lines)
+    lines, passed = judged([scenario(**good), scenario(**good)])
+    assert not passed and any("s: 2 results" in line for line in lines)
+    lines, passed = judged([scenario(**good), scenario(scenario_id="u", **good)])
+    assert not passed and any("u: 1 results" in line for line in lines)
+
+
 def test_a_scenario_with_no_expected_trajectory_is_not_put_to_the_trajectory_evaluator():
     limits = LIMITS | {"Builtin.TrajectoryInOrderMatch": 1.0}
     tracked = NS(scenario_id="tracked", turns=[1, 2], expected_trajectory=["orders___list_orders"])

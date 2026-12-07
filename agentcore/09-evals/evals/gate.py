@@ -54,11 +54,8 @@ PROBLEM_CHARS = 160
 
 def thresholds(judge_id, figures_id):
     """The lowest mean score each evaluator may return across the dataset.
-    Four must be 1.0 on everything they score. Correctness is a model's
-    opinion of a reply against a reference, and may mark one turn in five
-    down."""
+    All four must be 1.0 on everything they score."""
     return {
-        "Builtin.Correctness": 0.8,
         "Builtin.GoalSuccessRate": 1.0,
         "Builtin.TrajectoryInOrderMatch": 1.0,
         judge_id: 1.0,
@@ -117,11 +114,20 @@ def expected_scores(scenarios, limits, per_turn):
 
 def score(scenario_results, limits, expected):
     """Mean score per evaluator, and every reason the run cannot be trusted:
-    a scenario that did not complete, an evaluator that returned an error,
-    or fewer or more scores than the scenario is owed."""
+    a scenario that is missing, repeated or did not complete, an evaluator
+    that returned an error, or fewer or more scores than the scenario is
+    owed."""
     values = {evaluator: [] for evaluator in limits}
-    problems = []
+    # Every scenario exactly once: a run that lost one must not pass on the rest.
+    returned_ids = [scenario.scenario_id for scenario in scenario_results]
+    problems = [
+        f"{scenario_id}: {returned_ids.count(scenario_id)} results, expected 1"
+        for scenario_id in sorted(set(expected) | set(returned_ids))
+        if returned_ids.count(scenario_id) != 1 or scenario_id not in expected
+    ]
     for scenario in scenario_results:
+        if scenario.scenario_id not in expected:
+            continue
         if scenario.status != "COMPLETED":
             problems.append(f"{scenario.scenario_id}: {(scenario.error or scenario.status)[:PROBLEM_CHARS]}")
             continue
@@ -176,7 +182,7 @@ def main():
 
     dataset = FileDatasetProvider(str(DATASET)).get_dataset()
     expected = expected_scores(
-        dataset.scenarios, limits, per_turn={"Builtin.Correctness", env["JUDGE_ID"], env["FIGURES_ID"]}
+        dataset.scenarios, limits, per_turn={env["JUDGE_ID"], env["FIGURES_ID"]}
     )
     # The runner takes one list of evaluators for a whole dataset, so the
     # scenarios are grouped by the evaluators they are put to and the groups
