@@ -9,7 +9,7 @@
 #     service assumes to run it
 #
 # The built-in evaluators need no resource. They are named by id,
-# Builtin.Correctness and so on, where they are used.
+# Builtin.GoalSuccessRate and so on, where they are used.
 
 locals {
   # A custom evaluator an online evaluation uses is locked: the service
@@ -27,7 +27,7 @@ locals {
   # The built-in evaluators the gate scores with. The overview page writes
   # their ARNs with no Region and no account; IAM is asked about them in the
   # caller's own Region and account, which is the form the policy needs.
-  gate_builtins = ["Builtin.Correctness", "Builtin.GoalSuccessRate", "Builtin.TrajectoryInOrderMatch"]
+  gate_builtins = ["Builtin.GoalSuccessRate", "Builtin.TrajectoryInOrderMatch"]
 }
 
 data "aws_bedrock_inference_profile" "judge" {

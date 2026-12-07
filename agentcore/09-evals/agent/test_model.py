@@ -682,6 +682,8 @@ def test_figures_in_the_answer_are_checked_against_what_the_code_printed_and_the
     ]  # "18 June" is a day beside a month, not a figure
     # identifiers, ordinal days and days beside month names are not figures to check
     assert model.figures_claimed("I act for c-1000, not c-1001; order 1255 came on 20th July, 7 October was quiet, October 7 too.") == {"1255"}
+    # A price that ends a line before a month name is a price, not a day.
+    assert model.figures_claimed("- July: £113.30\n\nFebruary was your biggest month.") == {"113.30"}
     assert model.unsupported_figures("I can only help customer c-1000, not c-1001.", [], [], "2026-10-07") == []
     # the prompt supports nothing: a figure the customer wrote is not evidence of itself
     assert model.unsupported_figures("Is it £999? Yes, £999, in 2025.", [], [], "2026-10-07") == ["2025", "999"]

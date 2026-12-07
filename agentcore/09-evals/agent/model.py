@@ -82,8 +82,10 @@ FIGURE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # identifier such as c-1001, an ordinal day such as 20th, and a day beside a
 # month name such as 7 October. None of these is a calculation.
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+# The day is never the end of a decimal: "£113.30" then "February" on the
+# next line is a price and a month, not the 30th.
 NOT_A_FIGURE = re.compile(
-    rf"\b[A-Za-z]+-\d+\b|\b\d{{1,2}}(?:st|nd|rd|th)\b|\b\d{{1,2}}\s+(?:{MONTHS})\b|\b(?:{MONTHS})\s+\d{{1,2}}\b"
+    rf"\b[A-Za-z]+-\d+\b|\b\d{{1,2}}(?:st|nd|rd|th)\b|(?<![\d.,])\d{{1,2}}\s+(?:{MONTHS})\b|\b(?:{MONTHS})\s+\d{{1,2}}\b(?![.,]\d)"
 )
 # Figures the tools return but did not calculate: a token this long, or one
 # with a decimal part, is an identifier, a year or a row's own amount, read

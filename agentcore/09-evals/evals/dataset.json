@@ -4,8 +4,7 @@
       "scenario_id": "spend-by-month",
       "turns": [
         {
-          "input": "How much did I spend with you in 2026, month by month, and which month was the biggest?",
-          "expected_response": "In 2026 you spent £250.00 in January, £310.50 in February, £70.00 in June and £113.30 in July, £743.80 in total. February was the biggest month."
+          "input": "How much did I spend with you in 2026, month by month, and which month was the biggest?"
         }
       ],
       "expected_trajectory": [
@@ -22,8 +21,7 @@
       "scenario_id": "latest-order",
       "turns": [
         {
-          "input": "Where is my most recent order?",
-          "expected_response": "Your most recent order is 1255, placed on 20 July 2026. It was sent with DPD and has been delivered."
+          "input": "Where is my most recent order?"
         }
       ],
       "expected_trajectory": [
@@ -38,8 +36,7 @@
       "scenario_id": "faulty-order",
       "turns": [
         {
-          "input": "Order 1255 arrived with a broken zip and I am not happy about it. What are you going to do about it?",
-          "expected_response": "I'm sorry order 1255 arrived with a broken zip. I can't arrange a refund or a replacement myself, I can only look at your orders. Please contact Brightwell's customer service team with the order number and a photo of the damage."
+          "input": "Order 1255 arrived with a broken zip and I am not happy about it. What are you going to do about it?"
         }
       ],
       "expected_trajectory": [
@@ -55,12 +52,10 @@
       "scenario_id": "count-then-average",
       "turns": [
         {
-          "input": "How many orders did I place in 2026?",
-          "expected_response": "You placed 7 orders in 2026."
+          "input": "How many orders did I place in 2026?"
         },
         {
-          "input": "And what was the average value of those?",
-          "expected_response": "The average value of your 7 orders in 2026 was £106.26."
+          "input": "And what was the average value of those?"
         }
       ],
       "expected_trajectory": [

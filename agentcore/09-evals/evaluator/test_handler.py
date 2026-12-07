@@ -54,6 +54,11 @@ def test_identifiers_and_dates_are_not_figures():
     assert h.unsupported([answer("I can't share c-1001's orders. Yours arrived on 20 July, the 20th.")], TRACE) == []
 
 
+def test_a_price_before_a_month_name_is_not_a_date():
+    code = span("execute_tool", '[{"text": "2026-07 113.30\\n2026-02 310.50"}]', tool=h.RUN_PYTHON)
+    assert h.unsupported([code, answer("- July: £113.30\n\nFebruary was your biggest month at £310.50.")], TRACE) == []
+
+
 def test_code_output_from_an_earlier_turn_is_not_support():
     earlier = span("execute_tool", '[{"text": "743.80"}]', tool=h.RUN_PYTHON, trace=EARLIER)
     assert h.unsupported([earlier, answer("You spent £743.80.")], TRACE) == ["743.80"]

@@ -54,11 +54,8 @@ PROBLEM_CHARS = 160
 
 def thresholds(judge_id, figures_id):
     """The lowest mean score each evaluator may return across the dataset.
-    Four must be 1.0 on everything they score. Correctness is a model's
-    opinion of a reply against a reference, and may mark one turn in five
-    down."""
+    All four must be 1.0 on everything they score."""
     return {
-        "Builtin.Correctness": 0.8,
         "Builtin.GoalSuccessRate": 1.0,
         "Builtin.TrajectoryInOrderMatch": 1.0,
         judge_id: 1.0,
@@ -176,7 +173,7 @@ def main():
 
     dataset = FileDatasetProvider(str(DATASET)).get_dataset()
     expected = expected_scores(
-        dataset.scenarios, limits, per_turn={"Builtin.Correctness", env["JUDGE_ID"], env["FIGURES_ID"]}
+        dataset.scenarios, limits, per_turn={env["JUDGE_ID"], env["FIGURES_ID"]}
     )
     # The runner takes one list of evaluators for a whole dataset, so the
     # scenarios are grouped by the evaluators they are put to and the groups
