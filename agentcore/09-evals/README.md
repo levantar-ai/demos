@@ -210,6 +210,10 @@ service, so they are scored here as well.
 - The overview page writes a built-in evaluator's ARN with no Region and no
   account. IAM is asked about `arn:aws:bedrock-agentcore:<region>:<account>:evaluator/Builtin.GoalSuccessRate`,
   and that is the form the gate role's policy uses.
+- `logs:GetQueryResults` cannot be scoped to a log group, so the gate
+  role holds it on `*`. It can start a query only on the runtime's log
+  group, but it could read the results of any query in the account whose
+  id it was given.
 - The SDK's runner calls `GetEvaluator` for every evaluator, the built-in
   ones included, so the role needs that as well as `Evaluate`.
 - The online evaluation's role needs `lambda:GetFunction` as well as

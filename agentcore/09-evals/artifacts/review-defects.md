@@ -1,65 +1,66 @@
 # defects pass, gpt-5.6-sol
 
-### 1. Major — The gate can pass when an entire scenario is missing
+### 1. Major — Reused Cognito usernames let an old token access the new owner’s orders
 
-**Files:** `agentcore/09-evals/evals/gate.py`, `agentcore/09-evals/POST.md`
-
-> `for scenario in scenario_results:`
-
-> “The gate also counts the scores … and fails on an error or a missing score.”
-
-`score()` validates score counts only for scenario results that the runner returned. It never compares returned scenario IDs with `expected`. If one of the four scenarios is omitted entirely, the remaining scenarios can all score 1.0 and the gate passes. Duplicate or unknown scenario results are likewise not rejected.
-
-**Fix:** Before scoring, compare a `Counter` of returned scenario IDs with the expected scenario IDs, requiring each exactly once. Record missing, duplicate and unknown scenarios as problems. Add tests for an omitted scenario and a duplicated scenario.
-
----
-
-### 2. Major — Reusing a Cognito username allows an old token to access the reused customer identity
-
-**Files:** `agentcore/09-evals/exchange/triggers.py`, `agentcore/09-evals/agent/main.py`
+**Files:** `agentcore/09-evals/exchange/triggers.py`, `agentcore/09-evals/terraform/cognito.tf`
 
 > `"customer_id": claims["username"],`
 
-> “an administrator can delete a username and create it again for someone else”
+> `# Usernames are Brightwell's customer ids`
 
-Order authorization uses the mutable/reusable Cognito username, while the customer token is validated offline. A still-valid token issued before deletion remains cryptographically valid and can be exchanged again. If `c-1000` is recreated for another person, the old token still mints `customer_id=c-1000`, and Cedar permits access to that customer ID’s orders. Keying memory by `sub` does not protect the order service.
+Authorization is bound to a reusable username rather than the token’s immutable Cognito `sub`. A customer access token remains cryptographically valid after its user is deleted. If the same username is recreated, the old token can still be exchanged for `customer_id=c-1000`, and Cedar will authorize access to the orders now associated with that reused identifier.
 
-This also weakens the post’s claim that Cedar bounds the agent to the signed-in customer’s orders: Cedar correctly compares the claim, but the claim is not bound to the current owner of the username.
-
-**Fix:** Authorize orders using the immutable Cognito `sub`, or resolve `sub` to a business customer ID through trusted storage and verify that the binding is current during every exchange. Include a binding/version check so tokens issued before reassignment are rejected. The minted `customer_sub` claim is already available but currently unused by Cedar and the order store.
+**Fix:** Key order ownership directly by Cognito `sub`, or resolve `sub` to a current business-customer binding in trusted storage during every exchange. Include a binding version or revocation check so tokens issued before reassignment cannot authorize the new account.
 
 ---
 
-### 3. Major — A customer bearer token is put in Cognito `ClientMetadata`
+### 2. Major — A reusable customer bearer token is passed through Cognito `ClientMetadata`
 
 **File:** `agentcore/09-evals/exchange/handler.py`
 
 > `ClientMetadata={"subject_token": subject_token, "grant": TOKEN_EXCHANGE_GRANT},`
 
-The code itself notes AWS’s warning:
+The code correctly notes that AWS explicitly says not to put sensitive data in `ClientMetadata`, yet it places a reusable access token there. Cognito does not treat this field as protected credential material. A warning in a code comment does not remove the security defect in the deployed example.
 
-> “Cognito's API reference says not to send sensitive information in ClientMetadata … and a bearer token is sensitive.”
-
-Cognito does not treat `ClientMetadata` as protected credential material: it does not validate, store securely, or encrypt the value as sensitive data. The implementation nevertheless places a reusable customer access token there and exposes it to the trigger path.
-
-**Fix:** Put only a random, short-lived, single-use handle in `ClientMetadata`. Store the verified claims under that handle in an encrypted TTL store, have the verification trigger mark the record valid, and have the pre-token trigger atomically consume it. Prefer a managed identity provider with supported RFC 8693 token exchange for a non-demo deployment.
+**Fix:** Store verified claims in an encrypted, short-lived record and pass only a random, single-use handle through `ClientMetadata`. Have the pre-token trigger atomically consume that record. For production guidance, prefer an identity provider with native RFC 8693/on-behalf-of support.
 
 ---
 
-### 4. Minor — The registered figures-evaluator description overstates what it checks
+### 3. Minor — The gate role can read results from account-wide Logs Insights queries
+
+**Files:** `agentcore/09-evals/POST.md`, `agentcore/09-evals/terraform/evaluations.tf`
+
+> “It can score a session with these four evaluators, query this runtime's log group, invoke that one model and that one function, and nothing else.”
+
+> `Action = ["logs:GetQueryResults"]`  
+> `Resource = "*"`
+
+`StartQuery` is restricted to the runtime log group, but `GetQueryResults` cannot be resource-scoped. The role can retrieve the result of any account query whose query ID it knows, potentially exposing unrelated customer log data. Therefore “and nothing else” overstates the isolation.
+
+**Fix:** Qualify the post and README to disclose the unavoidable account-wide `GetQueryResults` permission. Use a dedicated evaluation account for stronger isolation and avoid sharing unrelated Logs Insights query IDs with the gate environment.
+
+---
+
+### 4. Minor — The registered evaluator description overstates the check
 
 **Files:** `agentcore/09-evals/terraform/evaluations.tf`, `agentcore/09-evals/evaluator/handler.py`
 
-> `description = "Checks that each figure in a reply appears in what a tool returned..."`
+> `description = "Checks that each figure in a reply appears in what a tool returned, this turn's code or the session's order lists"`
 
-The evaluator intentionally does not check every figure. It excludes identifiers and several date forms, accepts the trace year without a tool returning it, and accepts only decimals or sufficiently long integers from order rows:
+The evaluator intentionally excludes identifiers and several date forms, accepts the trace year without a tool returning it, and accepts only decimals or sufficiently long integers from order-list output. It therefore does not check that “each figure” appears in tool output.
 
-> `support.add(str(datetime.fromtimestamp(...).year))`
+**Fix:** Register a new evaluator version whose description calls this a lexical heuristic over selected numerical strings, including the trace-year and identifier/date exclusions.
 
-> `return {f for f in figures_in(text) if "." in f or len(f) >= READ_FIGURE_DIGITS}`
+---
 
-The README’s detailed notes describe these exceptions, but the description registered with AgentCore remains factually inaccurate.
+### 5. Minor — The LinkedIn claim that no policy was broken is too broad
 
-**Fix:** Describe it as a lexical heuristic over selected numerical strings, using current-turn code output, prior order-list output and the trace year, with the date/identifier and short-integer exclusions. Because the evaluator is referenced by an enabled online evaluation, create a new evaluator version when changing the description.
+**File:** `agentcore/09-evals/LINKEDIN-POST.md`
+
+> “No policy was broken and no tool was misused.”
+
+The reply violates Brightwell’s stated business rule that the agent cannot offer refunds. The evidence establishes only that no Cedar or IAM authorization policy was violated.
+
+**Fix:** Change this to: “No Cedar or IAM authorization policy was broken, and no tool was misused.”
 
 not ready

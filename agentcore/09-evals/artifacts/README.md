@@ -257,7 +257,8 @@ Left as they are:
   collector does not query it, and runs 8 to 10 scored every turn without
   it.
 
-The republished version was reviewed again, twice. From it: the gate
+The republished version was reviewed again, twice, and the two files are
+the second of those. From it: the gate
 fails when a scenario's result is missing, repeated or unknown, and the
 post says an online evaluation scores a sample of sessions and that no
 Cedar or IAM policy was broken. Still left as they are: the two items from

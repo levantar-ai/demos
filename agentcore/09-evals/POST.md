@@ -184,8 +184,8 @@ on an error, a missing scenario or a missing score.
 An on-demand evaluation runs with the caller's credentials, and the
 caller has to be allowed to invoke the judge's model and the Lambda. So
 the gate has a role of its own. It can score a session with these four
-evaluators, query this runtime's log group, invoke that one model and that
-one function, and nothing else. The SDK's span collector also reads the
+evaluators, query this runtime's log group and invoke that one model and
+that one function. The SDK's span collector also reads the
 account's shared `aws/spans` group, so the gate narrows it to the one group
 this runtime writes to. A build system assumes the role and holds no other
 access to the account.
