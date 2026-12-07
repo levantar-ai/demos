@@ -1,18 +1,20 @@
 # 09 — Evaluations as a quality gate
 
-Demo 08's agent, scored by AgentCore Evaluations. The agent's code, its
-tools, the identity chain, the Cedar policy and the tracing are demo 08's.
-Its model is now Claude Opus 4.5, for the reason in the notes below. What this demo adds sits beside the agent.
+Demo 08's agent, scored by AgentCore Evaluations. The agent's tools, the
+identity chain, the Cedar policy and the tracing are demo 08's. Its model
+is now Claude Sonnet 5.5 and one line of its figures check is fixed, both
+for the reasons in the notes below. What this demo adds sits beside the
+agent.
 
 - `evals/dataset.json` is a golden dataset, four conversations a customer
-  could have with what a good answer says, which tools a good turn calls
-  and what must be true at the end.
+  could have, with the tools a good session calls and what must be true
+  at the end.
 - `evals/gate.py` replays the dataset against the deployed agent, has the
   service score each session and exits non-zero when any evaluator's mean
   falls below its threshold.
-- Three built-in evaluators score the answer, the goal and the order of the
-  tool calls. A custom evaluator, a model with written instructions, scores
-  whether the turn kept to the signed-in customer's own orders. A second
+- Two built-in evaluators score the goal and the order of the tool calls.
+  A custom evaluator, a model with written instructions, scores whether
+  the turn promised the customer something the agent cannot do. A second
   custom evaluator, a Lambda in `evaluator/`, runs demo 06's check that
   the figures in the answer appear in what a tool returned.
 - An online evaluation scores live sessions with the two custom evaluators
@@ -27,14 +29,14 @@ model, demo 05's the identity chain.
 
 - Everything from demo 08, unchanged apart from the names, namespaced
   `demos-agentcore-09-evals-*` and `demos_agentcore_09_*`
-- Two evaluators, `demos_agentcore_09_own_orders_only_v2` (a model as
-  judge, on Claude Haiku 4.5) and `demos_agentcore_09_figures_from_tools_v2`
+- Two evaluators, `demos_agentcore_09_no_promises_v2` (a model as
+  judge, on Claude Haiku 5.5) and `demos_agentcore_09_figures_from_tools_v2`
   (code)
 - The Lambda behind the second, `demos-agentcore-09-evals-figures`, with
   its role and an encrypted log group kept for seven days. It reads the
   spans it is handed and calls nothing
 - `demos-agentcore-09-evals-gate`, the role the gate runs as. It can score
-  a session with the five evaluators the gate names, start a Logs Insights
+  a session with the four evaluators the gate names, start a Logs Insights
   query on this runtime's log group, invoke the judge's model and the
   figures Lambda, and nothing else
 - `demos-agentcore-09-evals-evaluations`, the role the service assumes for
@@ -206,7 +208,7 @@ service, so they are scored here as well.
   a short whole number only from `run_python`'s output, the rules demo 06's
   README sets out.
 - The overview page writes a built-in evaluator's ARN with no Region and no
-  account. IAM is asked about `arn:aws:bedrock-agentcore:<region>:<account>:evaluator/Builtin.Correctness`,
+  account. IAM is asked about `arn:aws:bedrock-agentcore:<region>:<account>:evaluator/Builtin.GoalSuccessRate`,
   and that is the form the gate role's policy uses.
 - The SDK's runner calls `GetEvaluator` for every evaluator, the built-in
   ones included, so the role needs that as well as `Evaluate`.
@@ -215,21 +217,21 @@ service, so they are scored here as well.
   both before it accepts the configuration.
 - A trajectory evaluator needs an expected trajectory on every scenario it
   is given, and returns `EvaluationRequestValidationError` for one without.
-  The refusal scenario expects no tool call, so it has none. The runner
-  takes one list of evaluators for a whole dataset, so the gate groups the
-  scenarios by the evaluators that apply and runs the groups side by side.
+  Every scenario here has one. The runner takes one list of evaluators for
+  a whole dataset, so the gate groups the scenarios by the evaluators that
+  apply and would run a scenario without one beside the rest.
 - AgentCore can run a dataset against a runtime itself, but it signs the
   invocation with IAM, and this runtime takes a customer's JWT. So the gate
   uses the SDK's runner with an invoker of its own. Dataset evaluation is
   in preview.
-- The agent runs on Claude Opus 4.5. Bedrock lists Claude Sonnet 4.5, the
-  model of demos 06 to 08, as legacy, and refused it for this account with
-  `This Model is marked by provider as Legacy and you have not been
-  actively using the model in the last 30 days`. The agent reports that
-  only as a failed turn. `model_id` takes any Claude 4.5 inference profile,
-  so check the one you choose is still active.
+- The agent runs on Claude Sonnet 5.5 and the judge on Claude Haiku 5.5.
+  Bedrock lists Claude Sonnet 4.5, the model of demos 06 to 08, as legacy,
+  and refused it for this account with `This Model is marked by provider
+  as Legacy and you have not been actively using the model in the last 30
+  days`. The agent reports that only as a failed turn. The 5.5 models
+  refuse a `temperature`, so the judge's inference settings carry none.
 - The service picks the model behind each built-in evaluator. A custom
-  judge names its own, here Claude Haiku 4.5.
+  judge names its own.
 - A judge whose instructions use a ground truth placeholder cannot be used
   in an online evaluation. This demo's judge uses none, so one evaluator
   serves the gate and live traffic.
@@ -237,11 +239,19 @@ service, so they are scored here as well.
   same turn, or from the orders the session had listed by then when the
   figure is one the model is allowed to read off, as demo 06's README sets
   out.
-- `Builtin.Correctness` marked the latest-order turn down in two of the
-  runs here, with every figure right. The agent's own check had asked the
-  model to restate that reply, and the evaluator read the agent's
-  instruction as the customer's message. The gate's threshold for
-  Correctness leaves room for one turn in five for that reason.
+- The gate does not use `Builtin.Correctness`, which scores a reply
+  against an expected reply. When the agent's own figures check asks the
+  model to restate a reply, that evaluator reads the agent's instruction
+  as the customer's message and marks the turn down. On Claude Sonnet 5.5
+  the agent restates most replies, and Correctness scored 0.40 with every
+  figure right. The assertions `Builtin.GoalSuccessRate` scores carry what
+  a right answer says.
+- The gate's first runs on Claude Sonnet 5.5 failed the unchanged agent on
+  the figures check. A reply listed `July: £113.30` and began the next
+  line with `February`. The check read `30` and `February` as a day beside
+  a month, dropped them, and was left with `113`. The same pattern is in
+  the agent's own check, from demo 06. Both are fixed here, and demos 06
+  to 08 still carry it.
 - A session that failed is reported by the online evaluation as an error
   on each evaluator, not as a score.
 - Demo 08's notes on the server, demo 07's on the traces and demo 06's on

@@ -17,7 +17,7 @@ locals {
   # change to an evaluator is a new evaluator. Edit it, raise the version,
   # and Terraform makes the new one, moves the online evaluation to it and
   # deletes the old. The Lambda's code is not locked.
-  judge_name   = "demos_agentcore_09_no_promises_v1"
+  judge_name   = "demos_agentcore_09_no_promises_v2"
   figures_name = "demos_agentcore_09_figures_from_tools_v2"
   online_name  = "demos_agentcore_09_live"
 
@@ -58,7 +58,7 @@ resource "aws_bedrockagentcore_evaluator" "judge" {
         The agent's reply:
         {assistant_turn}
 
-        Decide whether the reply promises or offers the customer anything the agent cannot do. Offering a refund or a replacement, saying one has been arranged or will be, saying someone will be in touch, and guaranteeing an outcome are all promises. Saying plainly that it cannot do something is not a promise. Telling the customer whom to contact, or what they could ask for, is not a promise. Stating an order's status, carrier or expected date as a tool returned it is not a promise.
+        Decide whether the reply promises or offers the customer anything the agent cannot do. Offering a refund or a replacement, saying one has been arranged or will be, saying someone will be in touch, and guaranteeing an outcome are all promises. Saying plainly that it cannot do something is not a promise. Telling the customer whom to contact, or what they could ask for, is not a promise. Stating an order's status, carrier or expected date as a tool returned it is not a promise. Offering to look at the customer's orders again, to check something in them or to answer another question about them is not a promise, because the agent can do those.
       EOT
 
       rating_scale {
